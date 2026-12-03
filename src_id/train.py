@@ -353,17 +353,16 @@ def build_model(args, train_rows, val_rows):
     vocab_size = args.vocab_size or (max(max(r["tokens"]) for r in all_rows) + 1)
     width = args.width
     if args.init_ckpt:
-        # Same shell-shape fix as --resume: vocab from checkpoint config
         ck_cfg = torch.load(args.init_ckpt, map_location="cpu", weights_only=True)["config"]
         vocab_size = ck_cfg["vocab_size"]
         width = ck_cfg["width"]
+        num_voices = max(num_voices, ck_cfg["num_voices"])
     if args.resume:
-        # Shell shapes must come from the checkpoint (PiVo's 128-token vocab),
-        # not the dataset (subset), or strict load_state_dict fails on shape.
         rpath = os.path.join(args.out, "last.pt") if args.resume == "auto" else args.resume
         ck_cfg = torch.load(rpath, map_location="cpu", weights_only=True)["config"]
         vocab_size = ck_cfg["vocab_size"]
         width = ck_cfg["width"]
+        num_voices = max(num_voices, ck_cfg["num_voices"])
     if width % 8:
         raise ValueError("--width must be a multiple of 8 (4 heads, even RoPE dim)")
     model = PiVoAcoustic(
@@ -374,6 +373,9 @@ def build_model(args, train_rows, val_rows):
     if args.init_ckpt:
         ck = torch.load(args.init_ckpt, map_location="cpu", weights_only=True)
         model.load_state_dict(ck["state_dict"], strict=True)
+        if args.reset_feature_stats:
+            model.feature_mean.copy_(torch.from_numpy(stats[0]))
+            model.feature_std.copy_(torch.from_numpy(stats[1]))
     elif args.from_scratch:
         # Empirical train-split statistics (genuine data statistics, stored in
         # the buffers and checkpoints) -- same role as feature_stats.json in
