@@ -78,7 +78,7 @@ function _money(symbol, raw) {
   return result;
 }
 
-const LEKSIKON = {
+const LEKSIKON_V11 = {
   "yang":["Y","AH0","NG"],"di":["D","IY1"],"ke":["K","EH1"],"dari":["D","AH0","R","IY1"],"dan":["D","AH0","N"],
   "atau":["AH0","T","AW1"],"ini":["IY1","N","IY0"],"itu":["IY1","T","UW0"],"adalah":["AH0","D","AH1","L","AH0"],
   "tidak":["T","IH0","D","AH1","K"],"bukan":["B","AH0","K","AH1","N"],"untuk":["AH0","N","T","AH1","K"],
@@ -108,7 +108,44 @@ const LEKSIKON = {
   "malam":["M","AH1","L","AH0","M"],"hari":["HH","AH1","R","IY0"],"minggu":["M","IH0","NG","G","AH1","UW0"],
   "bulan":["B","AH1","L","AH0","N"],"tahun":["T","AH1","HH","AH0","N"],
 };
-const _DIGRAPHS = {"ng":"NG","ny":"Y","kh":"K","sy":"SH","ts":"CH"};
+const LEKSIKON_V12 = {
+  ...LEKSIKON_V11,
+  "adalah":["AH0","D","AH1","L","AH0","HH"],
+  "bukan":["B","UW1","K","AH0","N"],
+  "untuk":["UW0","N","T","UW1","K"],
+  "sebuah":["S","EH0","B","UW1","AH0","HH"],
+  "bagaimana":["B","AH0","G","AY1","M","AH0","N","AH0"],
+  "supaya":["S","UW0","P","AH1","Y","AH0"],
+  "tetapi":["T","EH0","T","AH1","P","IY0"],
+  "namun":["N","AH1","M","UW0","N"],
+  "lebih":["L","EH0","B","IH1","HH"],
+  "kurang":["K","UW0","R","AH1","NG"],
+  "juga":["JH","UW1","G","AH0"],
+  "sudah":["S","UW1","D","AH0","HH"],
+  "belum":["B","EH0","L","UW1","M"],
+  "telah":["T","EH0","L","AH1","HH"],
+  "pernah":["P","EH0","R","N","AH1","HH"],
+  "harus":["HH","AH1","R","UW0","S"],
+  "ingin":["IH1","NG","IH0","N"],
+  "mahasiswa":["M","AH0","HH","AH0","S","IH1","S","W","AH0"],
+  "perusahaan":["P","EH0","R","UW0","S","AH0","HH","AH1","AH0","N"],
+  "pemerintah":["P","EH0","M","EH0","R","IH1","N","T","AH0","HH"],
+  "indonesia":["IH0","N","D","OW0","N","EH1","S","IY0","AH0"],
+  "jakarta":["JH","AH0","K","AH1","R","T","AH0"],
+  "surat":["S","UW1","R","AH0","T"],
+  "murah":["M","UW1","R","AH0","HH"],
+  "minggu":["M","IH1","NG","G","UW0"],
+  "bulan":["B","UW1","L","AH0","N"],
+  "tahun":["T","AH1","HH","UW0","N"],
+};
+const _DIGRAPHS_V11 = {"ng":["NG"],"ny":["Y"],"kh":["K"],"sy":["SH"],"ts":["CH"]};
+const _DIGRAPHS_V12 = {"ng":["NG"],"ny":["N","Y"],"kh":["K"],"sy":["SH"],"ts":["CH"]};
+const _LEXICON_TABLES = {
+  v11: { lexicon: LEKSIKON_V11, digraphs: _DIGRAPHS_V11 },
+  v12: { lexicon: LEKSIKON_V12, digraphs: _DIGRAPHS_V12 },
+};
+// Flip to "v12" when v12 ONNX weights replace docs/models/.
+const ACTIVE_LEXICON = "v11";
 const _SINGLE = {"b":"B","d":"D","f":"F","g":"G","h":"HH","j":"JH","k":"K","l":"L","m":"M","n":"N","p":"P","q":"K","r":"R","s":"S","t":"T","v":"V","w":"W","x":"K","y":"Y","z":"Z"};
 const _VOWEL_LETTERS = {"a":"AH","e":"EH","i":"IH","o":"OW","u":"UW"};
 const SCHWA_WORDS = new Set(["empat","besok","enam","dengan","mereka","tentang","sebuah","seorang","kepada","menemukan","bertemu"]);
@@ -193,12 +230,12 @@ function normalize(text) {
   return { normalizedText: normalized, mappingLog: log };
 }
 
-function _g2pWord(word) {
+function _g2pWord(word, digraphs) {
   const phones = [];
   let i = 0, vowelSeen = false;
   while (i < word.length) {
     const chunk = word.slice(i, i + 2);
-    if (chunk in _DIGRAPHS) { phones.push(_DIGRAPHS[chunk]); i += 2; continue; }
+    if (chunk in digraphs) { phones.push(...digraphs[chunk]); i += 2; continue; }
     const ch = word[i];
     if (ch in _VOWEL_LETTERS) {
       const stress = vowelSeen ? "0" : "1"; vowelSeen = true;
@@ -212,7 +249,10 @@ function _g2pWord(word) {
   return phones;
 }
 
-function phonemize(text, { strict = true } = {}) {
+function phonemize(text, { strict = true, lexiconVersion = ACTIVE_LEXICON } = {}) {
+  const table = _LEXICON_TABLES[lexiconVersion];
+  if (!table) throw new FrontendError(`unknown lexiconVersion: ${lexiconVersion}`);
+  const { lexicon, digraphs } = table;
   const norm = normalize(text);
   const tokens = ["<bos>"];
   const unknown = [];
@@ -221,8 +261,8 @@ function phonemize(text, { strict = true } = {}) {
     if (SPECIAL.includes(item)) { tokens.push(item); continue; }
     const word = item.toLowerCase();
     let phones = null;
-    if (word in LEKSIKON) phones = LEKSIKON[word];
-    else phones = _g2pWord(word.replace(/['-]/g, ''));
+    if (word in lexicon) phones = lexicon[word];
+    else phones = _g2pWord(word.replace(/['-]/g, ''), digraphs);
     if (phones === null) { unknown.push(word); continue; }
     if (tokens[tokens.length - 1] !== "<bos>" && tokens[tokens.length - 1] !== "<space>") tokens.push("<space>");
     for (const p of phones) tokens.push(p);
@@ -238,8 +278,7 @@ function phonemize(text, { strict = true } = {}) {
   };
 }
 
-// Browser + Node/ESM compat: export named if available, else attach to window/global.
-const api = { SYMBOLS, SYMBOL_TO_ID, FrontendError, UnknownWordError, normalize, phonemize, cardinal, ordinal };
+const api = { SYMBOLS, SYMBOL_TO_ID, ACTIVE_LEXICON, FrontendError, UnknownWordError, normalize, phonemize, cardinal, ordinal };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') Object.assign(window, api);
-export { SYMBOLS, SYMBOL_TO_ID, FrontendError, UnknownWordError, normalize, phonemize, cardinal, ordinal };
+export { SYMBOLS, SYMBOL_TO_ID, ACTIVE_LEXICON, FrontendError, UnknownWordError, normalize, phonemize, cardinal, ordinal };

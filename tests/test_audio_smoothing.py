@@ -1,9 +1,14 @@
+import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments"))
 
 
 def test_selective_refinement_preserves_transitions_and_removes_pitch_spike():
@@ -50,3 +55,85 @@ def test_smoothing_reduces_jitter_without_changing_pitch_or_length():
     cleaned = clean_audio_16k(wav)
     spectrum = np.abs(np.fft.rfft(cleaned))
     assert spectrum[7500] < spectrum[1000] * 0.2
+
+
+def test_features_to_audio_warmup_validation_and_length():
+    from render_student import features_to_audio
+
+    model_dir = ROOT / "PiVo-1.4M"
+    feats = np.zeros((6, 20), dtype=np.float32)
+    with pytest.raises(ValueError):
+        features_to_audio(model_dir, feats, warmup_frames=-1)
+
+    if not (model_dir / "onnx" / "conditioning.onnx").exists():
+        pytest.skip("PiVo-1.4M ONNX vocoder not present")
+
+    pcm0 = features_to_audio(model_dir, feats, warmup_frames=0)
+    pcm4 = features_to_audio(model_dir, feats, warmup_frames=4)
+    pcm_empty = features_to_audio(model_dir, np.zeros((0, 20), dtype=np.float32), warmup_frames=4)
+    assert len(pcm0) == len(feats) * 160
+    assert len(pcm4) == len(feats) * 160
+    assert len(pcm_empty) == 0
+    assert np.isfinite(pcm0).all()
+    assert np.isfinite(pcm4).all()
+
+
+def test_js_refine_pivo_features_matches_python():
+    from render_student import refine_pivo_features
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not installed")
+
+    rng = np.random.default_rng(42)
+    structured = np.zeros((16, 20), dtype=np.float32)
+    structured[:, 19] = 0.8
+    structured[4, 14] = 1.5
+    structured[4, 18] = 2.5
+    structured[7:, 1] = 18.0
+    structured[7, 8] = 4.0
+    structured[10:13, 19] = -0.4
+    structured[11, 18] = -1.7
+
+    noisy = rng.normal(0.0, 1.0, size=(40, 20)).astype(np.float32)
+    noisy[15:18, 1:13] += 8.0
+    noisy[25, 18] = 6.0
+    noisy[:, 19] = np.where(np.arange(40) % 7 < 5, 0.5, -0.5).astype(np.float32)
+
+    cases = [
+        structured[:3],
+        structured,
+        noisy,
+    ]
+    pivo_js = (ROOT / "docs" / "pivo.js").as_uri()
+    script = f"""
+import {{ registerHooks }} from 'node:module';
+registerHooks({{
+  resolve(specifier, context, nextResolve) {{
+    if (specifier.startsWith('https://')) {{
+      return {{ shortCircuit: true, url: 'data:text/javascript,export default {{}};' }};
+    }}
+    return nextResolve(specifier, context);
+  }},
+}});
+const {{ refinePivoFeatures }} = await import({json.dumps(pivo_js)});
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+const inputs = JSON.parse(raw);
+const outputs = inputs.map(([flat, frames]) => Array.from(refinePivoFeatures(new Float32Array(flat), frames)));
+process.stdout.write(JSON.stringify(outputs));
+"""
+    payload = [[c.reshape(-1).tolist(), int(c.shape[0])] for c in cases]
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    js_outputs = json.loads(proc.stdout)
+    for case, js_flat in zip(cases, js_outputs):
+        py_out = refine_pivo_features(case)
+        js_out = np.asarray(js_flat, dtype=np.float32).reshape(case.shape)
+        max_diff = float(np.max(np.abs(js_out - py_out)))
+        assert max_diff <= 1e-5, f"JS/Python parity mismatch: max_diff={max_diff}"

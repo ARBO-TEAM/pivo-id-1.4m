@@ -35,6 +35,7 @@ def main() -> int:
     modes.add_argument("--smooth", action="store_true", help="apply original feature smoothing and offline audio cleanup")
     modes.add_argument("--selective", action="store_true", help="apply selective feature smoothing without offline DSP")
     ap.add_argument("--deemphasis", type=float, default=0.85, help="deemphasis coefficient (default: 0.85)")
+    ap.add_argument("--warmup-frames", type=int, default=None, help="vocoder warmup frames (default: 4 with --selective, else 0)")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     if a.out.exists():
@@ -50,8 +51,9 @@ def main() -> int:
     feats = onnx_features(a.model, list(pr.token_ids), a.voice_id, a.speed)
     if not np.isfinite(feats).all():
         raise SystemExit("non-finite features")
+    warmup_frames = (4 if a.selective else 0) if a.warmup_frames is None else a.warmup_frames
     pcm = features_to_audio(a.model, feats, smooth=a.smooth, selective=a.selective,
-                            deemphasis_coefficient=a.deemphasis)
+                            deemphasis_coefficient=a.deemphasis, warmup_frames=warmup_frames)
     if a.smooth:
         pcm = clean_audio_16k(pcm)
     pcm = np.clip(pcm, -1, 1)

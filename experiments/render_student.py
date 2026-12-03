@@ -97,12 +97,15 @@ def clean_audio_16k(wav: np.ndarray) -> np.ndarray:
 
 def features_to_audio(model_dir: Path, feats: np.ndarray, *, threads: int = 2,
                       smooth: bool = False, selective: bool = False,
-                      deemphasis_coefficient: float = 0.85) -> np.ndarray:
+                      deemphasis_coefficient: float = 0.85,
+                      warmup_frames: int = 0) -> np.ndarray:
     """FARGAN 20-dim features [frames, 20] -> 16 kHz PCM."""
     if smooth and selective:
         raise ValueError("choose only one feature smoothing method")
     if not 0 <= deemphasis_coefficient < 1:
         raise ValueError("deemphasis coefficient must be in [0, 1)")
+    if warmup_frames < 0:
+        raise ValueError("warmup_frames must be non-negative")
     import onnxruntime as ort
 
     sys.path.insert(0, str(ROOT / "PiVo-1.4M"))
@@ -124,16 +127,20 @@ def features_to_audio(model_dir: Path, feats: np.ndarray, *, threads: int = 2,
     else:
         feats = np.asarray(feats, dtype=np.float32)
     n = feats.shape[0]
+    warmup = warmup_frames if n > 0 else 0
+    if warmup > 0:
+        feats = np.concatenate((np.zeros((warmup, 20), dtype=np.float32), feats), axis=0)
+    total = feats.shape[0]
     state = {
         name: np.zeros((1, width), np.float32)
         for name, width in zip(meta["step_state_names"], (256, 160, 128, 128, 164))
     }
-    out = np.empty(n * 160, np.float32)
+    out = np.empty(total * 160, np.float32)
     de_state = 0.0
-    for k in range(n):
+    for k in range(total):
         previous = feats[k - 1] if k else feats[k]
         current = feats[k]
-        following = feats[k + 1] if k + 1 < n else current
+        following = feats[k + 1] if k + 1 < total else current
         context = np.stack((previous, current, following))[None].astype(np.float32)
         periods = Runtime.periods(context)
         conditioning = cond.run(None, {"features": context, "periods": periods})[0]
@@ -148,7 +155,7 @@ def features_to_audio(model_dir: Path, feats: np.ndarray, *, threads: int = 2,
             frame.append(res[0][0])
         pcm, de_state = deemphasis(np.concatenate(frame), de_state, coefficient=deemphasis_coefficient)
         out[k * 160:(k + 1) * 160] = pcm
-    return out
+    return out[warmup * 160:]
 
 
 def write_wav16(path: Path, pcm: np.ndarray) -> None:

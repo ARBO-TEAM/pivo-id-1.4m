@@ -98,6 +98,25 @@ SPLITS = ("train", "val")
 CKPT_FORMAT = "pivo-acoustic-train-v1"
 
 
+def _normalize_channel_weights(raw: list[float]) -> tuple[float, ...]:
+    mean = sum(raw) / len(raw)
+    return tuple(w / mean for w in raw)
+
+
+CHANNEL_WEIGHT_PRESETS: dict[str, tuple[float, ...]] = {
+    "uniform": tuple(1.0 for _ in range(FEATURE_DIM)),
+    "fargan-clean": _normalize_channel_weights([1.5] * 6 + [1.0] * 12 + [2.5, 2.5]),
+}
+
+
+def resolve_channel_weights(name: str, device) -> torch.Tensor:
+    if name not in CHANNEL_WEIGHT_PRESETS:
+        raise ValueError(
+            f"unknown channel weight preset {name!r}; expected one of {sorted(CHANNEL_WEIGHT_PRESETS)}"
+        )
+    return torch.tensor(CHANNEL_WEIGHT_PRESETS[name], dtype=torch.float32, device=device)
+
+
 # --------------------------------------------------------------------------- dataset
 def _is_int(x):
     return isinstance(x, int) and not isinstance(x, bool)
@@ -374,17 +393,20 @@ def build_model(args, train_rows, val_rows):
 
 
 # --------------------------------------------------------------------------- training
-def masked_losses(pred, target, frame_lengths, log_dur, durations, token_lengths):
+def masked_losses(pred, target, frame_lengths, log_dur, durations, token_lengths, channel_weights=None):
     """Masked SmoothL1 on normalized features + masked MSE on log durations."""
     dev = pred.device
     fmask = (torch.arange(pred.shape[1], device=dev)[None] < frame_lengths[:, None]).float()
-    feat = (F.smooth_l1_loss(pred, target, reduction="none").mean(-1) * fmask).sum() / fmask.sum()
+    per_ch = F.smooth_l1_loss(pred, target, reduction="none")
+    if channel_weights is not None:
+        per_ch = per_ch * channel_weights[None, None, :]
+    feat = (per_ch.mean(-1) * fmask).sum() / fmask.sum()
     tmask = (torch.arange(log_dur.shape[1], device=dev)[None] < token_lengths[:, None]).float()
     dur = ((log_dur - torch.log1p(durations.float())).pow(2) * tmask).sum() / tmask.sum()
     return feat, dur
 
 
-def masked_delta_loss(pred, target, frame_lengths):
+def masked_delta_loss(pred, target, frame_lengths, channel_weights=None):
     """SmoothL1 between frame-to-frame feature differences, masked to valid pairs.
 
     This penalizes roughness in the predicted trajectory (frame jitter), not
@@ -394,7 +416,10 @@ def masked_delta_loss(pred, target, frame_lengths):
     if pred.shape[1] < 2:
         return torch.zeros((), device=dev)
     fmask = (torch.arange(pred.shape[1] - 1, device=dev)[None] + 1 < frame_lengths[:, None]).float()
-    diffs = F.smooth_l1_loss(pred[:, 1:] - pred[:, :-1], target[:, 1:] - target[:, :-1], reduction="none").mean(-1)
+    per_ch = F.smooth_l1_loss(pred[:, 1:] - pred[:, :-1], target[:, 1:] - target[:, :-1], reduction="none")
+    if channel_weights is not None:
+        per_ch = per_ch * channel_weights[None, None, :]
+    diffs = per_ch.mean(-1)
     count = fmask.sum()
     return (diffs * fmask).sum() / count if count else torch.zeros((), device=dev)
 
@@ -436,7 +461,7 @@ def batch_to(batch, device):
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, max_batches):
+def evaluate(model, loader, device, max_batches, channel_weights=None):
     model.eval()
     tot_f = tot_d = n = 0.0
     for i, batch in enumerate(loader):
@@ -446,7 +471,8 @@ def evaluate(model, loader, device, max_batches):
         pred, logd = model(b["tokens"], b["voices"], b["token_lengths"],
                            b["durations"], b["frame_lengths"])
         f, d = masked_losses(pred, b["features"], b["frame_lengths"],
-                             logd, b["durations"], b["token_lengths"])
+                             logd, b["durations"], b["token_lengths"],
+                             channel_weights=channel_weights)
         tot_f += f.item()
         tot_d += d.item()
         n += 1
@@ -477,6 +503,7 @@ def save_checkpoint(path, model, opt, step, epoch, best, args):
     save_obj = {
         "format": CKPT_FORMAT,
         "step": step, "epoch": epoch, "best_val": best,
+        "channel_weights": getattr(args, "channel_weights", "uniform"),
         "config": dict(model.config),
         "state_dict": model.state_dict(), "optimizer": opt.state_dict(),
         "args": {k: v for k, v in vars(args).items()
@@ -508,6 +535,8 @@ def parse_args(argv=None):
     p.add_argument("--duration-weight", type=float, default=0.1)
     p.add_argument("--delta-weight", type=float, default=0.0,
                    help="weight for the frame-to-frame feature-difference loss (0 = original recipe)")
+    p.add_argument("--channel-weights", choices=sorted(CHANNEL_WEIGHT_PRESETS), default="uniform",
+                   help="per-channel loss weighting preset")
     p.add_argument("--grad-clip", type=float, default=1.0)
     p.add_argument("--width", type=int, default=96, help="from-scratch model width (multiple of 8)")
     p.add_argument("--vocab-size", type=int, default=None, help="from-scratch vocab (default: derived from data)")
@@ -597,8 +626,11 @@ def main(argv=None):
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record) + "\n")
 
+    channel_weights = resolve_channel_weights(args.channel_weights, args.device)
+
     def run_eval(s):
-        ev = evaluate(model, val_loader, args.device, args.max_val_batches)
+        ev = evaluate(model, val_loader, args.device, args.max_val_batches,
+                      channel_weights=channel_weights)
         ev.update({"kind": "eval", "step": s})
         print("eval:", json.dumps(ev), flush=True)
         log(ev)
@@ -606,7 +638,8 @@ def main(argv=None):
         return score
 
     if step == 0:
-        ev0 = evaluate(model, val_loader, args.device, args.max_val_batches)
+        ev0 = evaluate(model, val_loader, args.device, args.max_val_batches,
+                       channel_weights=channel_weights)
         ev0.update({"kind": "eval", "step": 0})
         print("before training:", json.dumps(ev0), flush=True)
         log(ev0)
@@ -624,9 +657,11 @@ def main(argv=None):
                 pred, logd = model(b["tokens"], b["voices"], b["token_lengths"],
                                    b["durations"], b["frame_lengths"])
             f, d = masked_losses(pred.float(), b["features"], b["frame_lengths"],
-                                 logd.float(), b["durations"], b["token_lengths"])
+                                 logd.float(), b["durations"], b["token_lengths"],
+                                 channel_weights=channel_weights)
             loss = f + args.duration_weight * d + args.delta_weight * masked_delta_loss(
-                pred.float(), b["features"], b["frame_lengths"])
+                pred.float(), b["features"], b["frame_lengths"],
+                channel_weights=channel_weights)
             if not torch.isfinite(loss):
                 raise RuntimeError(f"non-finite loss at step {step}: {loss.item()}")
             opt.zero_grad(set_to_none=True)

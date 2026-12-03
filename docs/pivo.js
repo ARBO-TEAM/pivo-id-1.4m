@@ -109,12 +109,55 @@ function deemphasis(x, state, coef) {
   return [out, s];
 }
 
+function median3(a, b, c) {
+  if (a > b) { const t = a; a = b; b = t; }
+  if (b > c) { b = c; }
+  if (a > b) { b = a; }
+  return b;
+}
+
+export function refinePivoFeatures(feats, numFrames) {
+  const out = new Float32Array(feats);
+  if (numFrames < 5) return out;
+  const flux = new Float64Array(numFrames);
+  flux[0] = 0;
+  for (let i = 1; i < numFrames; i++) {
+    let sumSq = 0;
+    const cur = i * 20;
+    const prev = (i - 1) * 20;
+    for (let c = 1; c <= 12; c++) {
+      const d = feats[cur + c] - feats[prev + c];
+      sumSq += d * d;
+    }
+    flux[i] = Math.sqrt(sumSq);
+  }
+  const sorted = Array.from(flux).sort((a, b) => a - b);
+  const pos = 0.65 * (numFrames - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  const p65 = sorted[lo] + (pos - lo) * (sorted[hi] - sorted[lo]);
+  for (let i = 0; i < numFrames; i++) {
+    if (flux[i] > p65) continue;
+    const prev = Math.max(0, i - 1) * 20;
+    const cur = i * 20;
+    const next = Math.min(numFrames - 1, i + 1) * 20;
+    for (let c = 6; c <= 17; c++) {
+      out[cur + c] = 0.2 * feats[prev + c] + 0.6 * feats[cur + c] + 0.2 * feats[next + c];
+    }
+    if (feats[prev + 19] > 0 && feats[cur + 19] > 0 && feats[next + 19] > 0) {
+      out[cur + 18] = median3(feats[prev + 18], feats[cur + 18], feats[next + 18]);
+    }
+  }
+  return out;
+}
+
 /**
  * tokenIds -> { pcm: Float32Array, frames, seconds }.
  * Mirrors Runtime.iter_audio: decoder KV cache in 16-frame chunks, vocoder
  * streaming one 10 ms frame at a time with persistent state + deemphasis.
  */
-export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisCoef = 0.88, onProgress } = {}) {
+export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisCoef = 0.88, selective = true, warmupFrames = 4, onProgress } = {}) {
+  if (warmupFrames < 0) throw new RangeError('warmupFrames must be non-negative');
   if (!sessions) await loadModels();
   const c = metadata.config;
   const T = tokenIds.length;
@@ -155,7 +198,7 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
   const chunk = 16;
   const empty = () => new ort.Tensor('float32', new Float32Array(0), [1, 2, 0, 24]);
   let cache = { key0: empty(), value0: empty(), key1: empty(), value1: empty() };
-  const feats = new Float32Array(total * 20);
+  let feats = new Float32Array(total * 20);
   for (let pos = 0; pos < total; pos += chunk) {
     const n = Math.min(chunk, total - pos);
     const res = await sessions.decoder.run({
@@ -167,6 +210,15 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     feats.set(res.features.data, pos * 20);
     prog(0.35 * (pos + n) / total, 'Decoder…');
   }
+  if (selective) feats = refinePivoFeatures(feats, total);
+
+  const warmup = warmupFrames > 0 ? warmupFrames : 0;
+  let vocFeats = feats;
+  if (warmup > 0) {
+    vocFeats = new Float32Array((total + warmup) * 20);
+    vocFeats.set(feats, warmup * 20);
+  }
+  const vocTotal = total + warmup;
 
   // vocoder: streaming 1 frame, context = [prev, cur, next] (edge-clamped)
   const state = {
@@ -176,14 +228,14 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     gru3: new ort.Tensor('float32', new Float32Array(128), [1, 128]),
     frame_state: new ort.Tensor('float32', new Float32Array(164), [1, 164]),
   };
-  const pcm = new Float32Array(total * 160);
+  const pcm = new Float32Array(vocTotal * 160);
   let deState = 0;
   const ctx = new Float32Array(60);
-  for (let i = 0; i < total; i++) {
-    const ip = Math.max(0, i - 1) * 20, ic = i * 20, ifo = Math.min(total - 1, i + 1) * 20;
-    ctx.set(feats.subarray(ip, ip + 20), 0);
-    ctx.set(feats.subarray(ic, ic + 20), 20);
-    ctx.set(feats.subarray(ifo, ifo + 20), 40);
+  for (let i = 0; i < vocTotal; i++) {
+    const ip = Math.max(0, i - 1) * 20, ic = i * 20, ifo = Math.min(vocTotal - 1, i + 1) * 20;
+    ctx.set(vocFeats.subarray(ip, ip + 20), 0);
+    ctx.set(vocFeats.subarray(ic, ic + 20), 20);
+    ctx.set(vocFeats.subarray(ifo, ifo + 20), 40);
     const per = periods(ctx);
     const cond = (await sessions.conditioning.run({
       features: new ort.Tensor('float32', ctx, [1, 3, 20]),
@@ -207,11 +259,11 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     const [out, next] = deemphasis(frame, deState, deemphasisCoef);
     deState = next;
     pcm.set(out, i * 160);
-    if ((i & 15) === 0) prog(0.35 + 0.65 * i / total, 'Vocoder…');
+    if ((i & 15) === 0) prog(0.35 + 0.65 * i / vocTotal, 'Vocoder…');
     await new Promise((res) => setTimeout(res, 0)); // keep UI responsive
   }
   prog(1, 'Selesai.');
-  return { pcm, frames: total, seconds: total / 100 };
+  return { pcm: warmup > 0 ? pcm.slice(warmup * 160) : pcm, frames: total, seconds: total / 100 };
 }
 
 export function pcmToWavBlob(pcm, sampleRate = 16000) {

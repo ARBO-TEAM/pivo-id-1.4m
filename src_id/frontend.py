@@ -477,14 +477,14 @@ LEKSIKON: dict[str, list[str]] = {
     "atau": _phones("AH0", "T", "AW1"),
     "ini": _phones("IY1", "N", "IY0"),
     "itu": _phones("IY1", "T", "UW0"),
-    "adalah": _phones("AH0", "D", "AH1", "L", "AH0"),
+    "adalah": _phones("AH0", "D", "AH1", "L", "AH0", "HH"),
     "tidak": _phones("T", "IH0", "D", "AH1", "K"),
-    "bukan": _phones("B", "AH0", "K", "AH1", "N"),
-    "untuk": _phones("AH0", "N", "T", "AH1", "K"),
+    "bukan": _phones("B", "UW1", "K", "AH0", "N"),
+    "untuk": _phones("UW0", "N", "T", "UW1", "K"),
     "dengan": _phones("D", "AH0", "NG", "AH1", "N"),
     "pada": _phones("P", "AH0", "D", "AH1"),
     "dalam": _phones("D", "AH0", "L", "AH1", "M"),
-    "sebuah": _phones("S", "EH0", "B", "AH1", "AH0"),
+    "sebuah": _phones("S", "EH0", "B", "UW1", "AH0", "HH"),
     "seorang": _phones("S", "EH0", "OW1", "R", "AH0", "NG"),
     "saya": _phones("S", "AH1", "Y", "AH0"),
     "anda": _phones("AH0", "N", "D", "AH1"),
@@ -496,42 +496,42 @@ LEKSIKON: dict[str, list[str]] = {
     "apa": _phones("AH1", "P", "AH0"),
     "siapa": _phones("S", "IY1", "AH0", "P", "AH0"),
     "kapan": _phones("K", "AH1", "P", "AH0", "N"),
-    "bagaimana": _phones("B", "AH0", "G", "AH1", "M", "AH0", "N", "AH0"),
+    "bagaimana": _phones("B", "AH0", "G", "AY1", "M", "AH0", "N", "AH0"),
     "mengapa": _phones("M", "EH0", "NG", "AH1", "P", "AH0"),
     "karena": _phones("K", "AH0", "R", "EH1", "N", "AH0"),
     "jika": _phones("JH", "IH1", "K", "AH0"),
     "kalau": _phones("K", "AH1", "L", "AW0"),
     "agar": _phones("AH0", "G", "AH1", "R"),
-    "supaya": _phones("S", "AH0", "P", "AH1", "Y", "AH0"),
-    "tetapi": _phones("T", "EH0", "T", "EH1", "P", "IY0"),
+    "supaya": _phones("S", "UW0", "P", "AH1", "Y", "AH0"),
+    "tetapi": _phones("T", "EH0", "T", "AH1", "P", "IY0"),
     "tapi": _phones("T", "AH1", "P", "IY0"),
-    "namun": _phones("N", "AH1", "M", "AH0", "N"),
+    "namun": _phones("N", "AH1", "M", "UW0", "N"),
     "sangat": _phones("S", "AH0", "NG", "AH1", "T"),
-    "lebih": _phones("L", "EH1", "B", "AH0"),
-    "kurang": _phones("K", "AH0", "R", "AH1", "NG"),
-    "juga": _phones("JH", "AH1", "G", "AH0"),
-    "sudah": _phones("S", "AH0", "D", "AH1"),
-    "belum": _phones("B", "EH1", "L", "AH0", "M"),
+    "lebih": _phones("L", "EH0", "B", "IH1", "HH"),
+    "kurang": _phones("K", "UW0", "R", "AH1", "NG"),
+    "juga": _phones("JH", "UW1", "G", "AH0"),
+    "sudah": _phones("S", "UW1", "D", "AH0", "HH"),
+    "belum": _phones("B", "EH0", "L", "UW1", "M"),
     "akan": _phones("AH0", "K", "AH1", "N"),
     "sedang": _phones("S", "EH1", "D", "AH0", "NG"),
-    "telah": _phones("T", "EH1", "L", "AH0"),
-    "pernah": _phones("P", "EH0", "R", "AH1", "N", "AH0"),
+    "telah": _phones("T", "EH0", "L", "AH1", "HH"),
+    "pernah": _phones("P", "EH0", "R", "N", "AH1", "HH"),
     "bisa": _phones("B", "IY1", "S", "AH0"),
     "dapat": _phones("D", "AH1", "P", "AH0", "T"),
-    "harus": _phones("HH", "AH1", "R", "AH0", "S"),
+    "harus": _phones("HH", "AH1", "R", "UW0", "S"),
     "mau": _phones("M", "AW1"),
-    "ingin": _phones("AH0", "NG", "IH1", "N"),
+    "ingin": _phones("IH1", "NG", "IH0", "N"),
     "perlu": _phones("P", "EH0", "R", "L", "UW1"),
-    "mahasiswa": _phones("M", "AH0", "HH", "AH1", "S", "IH0", "S", "AH1", "W", "AH0"),
-    "perusahaan": _phones("P", "EH0", "R", "AH0", "S", "AH1", "HH", "AH0", "N", "AH0"),
-    "pemerintah": _phones("P", "EH0", "M", "EH1", "R", "IH0", "N", "T", "AH0"),
-    "indonesia": _phones("IH0", "N", "D", "AH1", "OW0", "S", "IY0", "AH0"),
-    "jakarta": _phones("JH", "AH0", "K", "AH1", "R", "AH0", "T", "AH0"),
-    "surat": _phones("S", "AH0", "R", "AH1", "T"),
+    "mahasiswa": _phones("M", "AH0", "HH", "AH0", "S", "IH1", "S", "W", "AH0"),
+    "perusahaan": _phones("P", "EH0", "R", "UW0", "S", "AH0", "HH", "AH1", "AH0", "N"),
+    "pemerintah": _phones("P", "EH0", "M", "EH0", "R", "IH1", "N", "T", "AH0", "HH"),
+    "indonesia": _phones("IH0", "N", "D", "OW0", "N", "EH1", "S", "IY0", "AH0"),
+    "jakarta": _phones("JH", "AH0", "K", "AH1", "R", "T", "AH0"),
+    "surat": _phones("S", "UW1", "R", "AH0", "T"),
     "kirim": _phones("K", "IY1", "R", "IH0", "M"),
     "harga": _phones("HH", "AH0", "R", "G", "AH1"),
     "mahal": _phones("M", "AH0", "HH", "AH1", "L"),
-    "murah": _phones("M", "AH0", "R", "AH1", "HH"),
+    "murah": _phones("M", "UW1", "R", "AH0", "HH"),
     "besar": _phones("B", "EH1", "S", "AH0", "R"),
     "kecil": _phones("K", "EH1", "CH", "IH0", "L"),
     "baik": _phones("B", "AH1", "IY0", "K"),
@@ -544,17 +544,17 @@ LEKSIKON: dict[str, list[str]] = {
     "pagi": _phones("P", "AH1", "G", "IY0"),
     "malam": _phones("M", "AH1", "L", "AH0", "M"),
     "hari": _phones("HH", "AH1", "R", "IY0"),
-    "minggu": _phones("M", "IH0", "NG", "G", "AH1", "UW0"),
-    "bulan": _phones("B", "AH1", "L", "AH0", "N"),
-    "tahun": _phones("T", "AH1", "HH", "AH0", "N"),
+    "minggu": _phones("M", "IH1", "NG", "G", "UW0"),
+    "bulan": _phones("B", "UW1", "L", "AH0", "N"),
+    "tahun": _phones("T", "AH1", "HH", "UW0", "N"),
 }
 
-_DIGRAPHS = {
-    "ng": "NG",   # /ng/ as in *tangan*
-    "ny": "Y",    # PiVo has no palatal-nasal symbol; nearest is Y (logged)
-    "kh": "K",    # PiVo has no /kh/ symbol; nearest is K (logged)
-    "sy": "SH",   # /sy/ as in *syarat*, *suka*
-    "ts": "CH",
+_DIGRAPHS: dict[str, tuple[str, ...]] = {
+    "ng": ("NG",),
+    "ny": ("N", "Y"),
+    "kh": ("K",),
+    "sy": ("SH",),
+    "ts": ("CH",),
 }
 # NOTE on ny/kh: approximations are *always* logged so they stay visible;
 # callers who need a different realisation must use explicit overrides.
@@ -580,9 +580,9 @@ def _g2p_word(word: str, log: list[str]) -> list[str] | None:
     while i < len(word):
         chunk = word[i:i + 2]
         if chunk in _DIGRAPHS:
-            sym = _DIGRAPHS[chunk]
-            log.append(f"g2p: {word!r} digraph {chunk!r} -> {sym}")
-            phones.append(sym)
+            syms = _DIGRAPHS[chunk]
+            log.append(f"g2p: {word!r} digraph {chunk!r} -> {' '.join(syms)}")
+            phones.extend(syms)
             i += 2
             continue
         ch = word[i]

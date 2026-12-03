@@ -178,6 +178,32 @@ class TestG2P(unittest.TestCase):
     def test_digraph_ny_logged(self):
         res = fe.phonemize("banyak")
         self.assertTrue(any("ny" in e for e in res.mapping_log))
+        self.assertEqual(res.symbols[1:-1], ("B", "AH1", "N", "Y", "AH0", "K"))
+
+    def test_leksikon_all_symbols_valid(self):
+        for word, phones in fe.LEKSIKON.items():
+            for sym in phones:
+                self.assertIn(sym, fe.SYMBOLS, f"{word}: {sym}")
+
+    def test_leksikon_fixed_entries(self):
+        expected = {
+            "untuk": ("UW0", "N", "T", "UW1", "K"),
+            "bukan": ("B", "UW1", "K", "AH0", "N"),
+            "sudah": ("S", "UW1", "D", "AH0", "HH"),
+            "perusahaan": ("P", "EH0", "R", "UW0", "S", "AH0", "HH", "AH1", "AH0", "N"),
+            "indonesia": ("IH0", "N", "D", "OW0", "N", "EH1", "S", "IY0", "AH0"),
+            "jakarta": ("JH", "AH0", "K", "AH1", "R", "T", "AH0"),
+            "bulan": ("B", "UW1", "L", "AH0", "N"),
+            "tahun": ("T", "AH1", "HH", "UW0", "N"),
+            "minggu": ("M", "IH1", "NG", "G", "UW0"),
+            "bagaimana": ("B", "AH0", "G", "AY1", "M", "AH0", "N", "AH0"),
+            "supaya": ("S", "UW0", "P", "AH1", "Y", "AH0"),
+            "namun": ("N", "AH1", "M", "UW0", "N"),
+            "harus": ("HH", "AH1", "R", "UW0", "S"),
+        }
+        for word, phones in expected.items():
+            res = fe.phonemize(word)
+            self.assertEqual(res.symbols[1:-1], phones, word)
 
     def test_all_symbols_in_inventory(self):
         res = fe.phonemize("surat dikirim tanggal 2026-11-08")

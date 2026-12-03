@@ -284,6 +284,67 @@ class TestMaskedLosses(unittest.TestCase):
         self.assertGreater(T.masked_delta_loss(jitter_pred, target, flen).item(),
                            T.masked_delta_loss(pred, target, flen).item())
 
+    def test_channel_weight_presets(self):
+        for name in ("uniform", "fargan-clean"):
+            w = T.resolve_channel_weights(name, "cpu")
+            self.assertEqual(tuple(w.shape), (T.FEATURE_DIM,))
+            self.assertEqual(w.dtype, torch.float32)
+            self.assertAlmostEqual(w.mean().item(), 1.0, places=6)
+        fc = T.resolve_channel_weights("fargan-clean", "cpu")
+        self.assertGreater(fc[19].item(), fc[0].item())
+        self.assertGreater(fc[0].item(), fc[10].item())
+        with self.assertRaises(ValueError):
+            T.resolve_channel_weights("nonexistent", "cpu")
+
+    def test_masked_losses_with_channel_weights(self):
+        torch.manual_seed(1)
+        pred = torch.zeros(2, 5, 20)
+        target_hi = torch.zeros(2, 5, 20)
+        target_hi[:, :3, 19] = 1.0
+        target_mid = torch.zeros(2, 5, 20)
+        target_mid[:, :3, 10] = 1.0
+        logd = torch.zeros(2, 2)
+        durs = torch.tensor([[2, 1], [1, 2]])
+        flen = torch.tensor([3, 3])
+        tlen = torch.tensor([2, 2])
+        u = T.resolve_channel_weights("uniform", "cpu")
+        fc = T.resolve_channel_weights("fargan-clean", "cpu")
+        f_none, _ = T.masked_losses(pred, target_hi, flen, logd, durs, tlen)
+        f_unif, _ = T.masked_losses(pred, target_hi, flen, logd, durs, tlen, channel_weights=u)
+        self.assertAlmostEqual(f_none.item(), f_unif.item(), places=6)
+        f_hi, _ = T.masked_losses(pred, target_hi, flen, logd, durs, tlen, channel_weights=fc)
+        f_mid, _ = T.masked_losses(pred, target_mid, flen, logd, durs, tlen, channel_weights=fc)
+        self.assertGreater(f_hi.item(), f_mid.item())
+        target_pad = target_hi.clone()
+        target_pad[0, 4, :] = 999.0
+        f_pad, _ = T.masked_losses(pred, target_pad, flen, logd, durs, tlen, channel_weights=fc)
+        self.assertAlmostEqual(f_hi.item(), f_pad.item(), places=6)
+
+    def test_masked_delta_loss_with_channel_weights(self):
+        pred = torch.zeros(2, 5, 20)
+        target_hi = torch.zeros(2, 5, 20)
+        target_hi[:, 1:3, 19] = 1.0
+        target_mid = torch.zeros(2, 5, 20)
+        target_mid[:, 1:3, 10] = 1.0
+        flen = torch.tensor([3, 3])
+        u = T.resolve_channel_weights("uniform", "cpu")
+        fc = T.resolve_channel_weights("fargan-clean", "cpu")
+        self.assertAlmostEqual(
+            T.masked_delta_loss(pred, target_hi, flen).item(),
+            T.masked_delta_loss(pred, target_hi, flen, channel_weights=u).item(),
+            places=6,
+        )
+        d_hi = T.masked_delta_loss(pred, target_hi, flen, channel_weights=fc)
+        d_mid = T.masked_delta_loss(pred, target_mid, flen, channel_weights=fc)
+        self.assertGreater(d_hi.item(), d_mid.item())
+        target_pad = target_hi.clone()
+        target_pad[0, 4, :] = 999.0
+        self.assertAlmostEqual(
+            d_hi.item(),
+            T.masked_delta_loss(pred, target_pad, flen, channel_weights=fc).item(),
+            places=6,
+        )
+
 
 class TestLRAndOptimizer(unittest.TestCase):
     def _args(self, **kw):
@@ -318,6 +379,9 @@ class TestLRAndOptimizer(unittest.TestCase):
         ok = T.parse_args(["--data", "d.jsonl", "--out", "o", "--from-scratch"])
         self.assertTrue(ok.from_scratch)
         self.assertTrue(ok.compute_feature_stats)
+        self.assertEqual(ok.channel_weights, "uniform")
+        fc = T.parse_args(["--data", "d.jsonl", "--out", "o", "--from-scratch", "--channel-weights", "fargan-clean"])
+        self.assertEqual(fc.channel_weights, "fargan-clean")
 
     def test_seed_determinism(self):
         T.set_seed(7)
@@ -342,6 +406,7 @@ class TestCheckpoint(unittest.TestCase):
             ck = torch.load(path, map_location="cpu", weights_only=True)
             self.assertEqual(ck["format"], T.CKPT_FORMAT)
             self.assertEqual(ck["step"], 5)
+            self.assertEqual(ck["channel_weights"], "uniform")
             self.assertIn("optimizer", ck)
             self.assertIn("torch_rng_state", ck)
             fresh = PiVoAcoustic(config={"width": 32, "ff_width": 64}, num_voices=2)
