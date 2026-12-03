@@ -1,4 +1,4 @@
-// pivo.js — browser inference for PiVo-ID v11 (encoder + decoder + conditioning + vocoder_step)
+// pivo.js: browser inference for PiVo-ID v12b (encoder + decoder + conditioning + vocoder_step)
 // Faithful port of PiVo-1.4M/pivo/runtime.py + src_id/acoustic.py phase_features.
 // Runs entirely in the browser via onnxruntime-web (wasm). No server, no PyTorch.
 'use strict';
@@ -156,7 +156,7 @@ export function refinePivoFeatures(feats, numFrames) {
  * Mirrors Runtime.iter_audio: decoder KV cache in 16-frame chunks, vocoder
  * streaming one 10 ms frame at a time with persistent state + deemphasis.
  */
-export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisCoef = 0.88, selective = true, warmupFrames = 4, onProgress } = {}) {
+export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisCoef = 0.85, normalizePeak = 0.85, selective = true, warmupFrames = 4, onProgress } = {}) {
   if (warmupFrames < 0) throw new RangeError('warmupFrames must be non-negative');
   if (!sessions) await loadModels();
   const c = metadata.config;
@@ -182,7 +182,7 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     dur[i] = d;
     total += d;
   }
-  if (total > c.max_utterance_frames) throw new Error('teks melebihi batas 3000 frame — potong jadi klausa');
+  if (total > c.max_utterance_frames) throw new Error('teks melebihi batas 3000 frame. Potong menjadi beberapa klausa.');
   if (total === 0) throw new Error('tidak ada frame (teks kosong?)');
 
   // expanded [1, F, 100] = encoder vector repeated by duration + 4 phase features
@@ -263,7 +263,19 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     await new Promise((res) => setTimeout(res, 0)); // keep UI responsive
   }
   prog(1, 'Selesai.');
-  return { pcm: warmup > 0 ? pcm.slice(warmup * 160) : pcm, frames: total, seconds: total / 100 };
+  const finalPcm = warmup > 0 ? pcm.slice(warmup * 160) : pcm;
+  if (normalizePeak > 0) {
+    let peak = 0;
+    for (let i = 0; i < finalPcm.length; i++) {
+      const a = Math.abs(finalPcm[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak > 1e-6) {
+      const scale = normalizePeak / peak;
+      for (let i = 0; i < finalPcm.length; i++) finalPcm[i] *= scale;
+    }
+  }
+  return { pcm: finalPcm, frames: total, seconds: total / 100 };
 }
 
 export function pcmToWavBlob(pcm, sampleRate = 16000) {

@@ -1,4 +1,4 @@
-// frontend.js — JS port of src_id/frontend.py (normalize + phonemize, Indonesian)
+// frontend.js: JS port of src_id/frontend.py (normalize + phonemize, Indonesian)
 // Faithful port for browser TTS demo. Reproduces token_ids exactly for the
 // demo sentences; throws FrontendError on unsupported input like Python.
 'use strict';
@@ -144,8 +144,7 @@ const _LEXICON_TABLES = {
   v11: { lexicon: LEKSIKON_V11, digraphs: _DIGRAPHS_V11 },
   v12: { lexicon: LEKSIKON_V12, digraphs: _DIGRAPHS_V12 },
 };
-// Flip to "v12" when v12 ONNX weights replace docs/models/.
-const ACTIVE_LEXICON = "v11";
+const ACTIVE_LEXICON = "v12";
 const _SINGLE = {"b":"B","d":"D","f":"F","g":"G","h":"HH","j":"JH","k":"K","l":"L","m":"M","n":"N","p":"P","q":"K","r":"R","s":"S","t":"T","v":"V","w":"W","x":"K","y":"Y","z":"Z"};
 const _VOWEL_LETTERS = {"a":"AH","e":"EH","i":"IH","o":"OW","u":"UW"};
 const SCHWA_WORDS = new Set(["empat","besok","enam","dengan","mereka","tentang","sebuah","seorang","kepada","menemukan","bertemu"]);

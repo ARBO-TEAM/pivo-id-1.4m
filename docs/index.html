@@ -1,104 +1,406 @@
 <!doctype html>
 <html lang="id">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PiVo-ID 1.4M — Demo TTS Bahasa Indonesia</title>
-<meta name="description" content="Indonesian TTS 1.4M-parameter ONNX demo. Live browser TTS: type text, generate in-browser via onnxruntime-web.">
-<style>
-:root { color-scheme: light dark; }
-body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
-.card { border: 1px solid #8884; border-radius: 8px; padding: 1rem; }
-.card h2 { font-size: 1rem; margin: 0 0 .25rem; }
-.sub { color: #666; font-size: .9rem; margin: 0 0 .5rem; }
-.src { font-size: .75rem; overflow-wrap: anywhere; }
-audio { width: 100%; }
-table { border-collapse: collapse; }
-td, th { border: 1px solid #8884; padding: .35rem .6rem; text-align: left; }
-code { background: #8882; padding: .1rem .3rem; border-radius: 4px; }
-.demo { border: 2px solid #4f8cff66; border-radius: 12px; padding: 1.25rem; margin: 1rem 0; background: #4f8cff08; }
-.demo h2 { margin-top: 0; }
-textarea { width: 100%; min-height: 84px; font-size: 1rem; padding: .6rem; box-sizing: border-box; border-radius: 8px; border: 1px solid #8886; }
-.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: .75rem 0; }
-label { font-size: .85rem; display: flex; flex-direction: column; gap: .25rem; }
-select, input[type=number] { padding: .45rem; border-radius: 8px; border: 1px solid #8886; font-size: 1rem; }
-button { padding: .65rem 1.4rem; font-size: 1rem; border-radius: 8px; border: 0; background: #4f8cff; color: #fff; cursor: pointer; }
-button:disabled { opacity: .5; cursor: wait; }
-#status { font-size: .9rem; color: #555; min-height: 1.4em; }
-#bar { height: 8px; background: #8882; border-radius: 4px; overflow: hidden; margin: .5rem 0 1rem; }
-#bar-fill { height: 100%; width: 0; background: #4f8cff; transition: width .15s ease; }
-#output audio { margin-top: .5rem; }
-.err { color: #c0392b; }
-#normalized { white-space: pre-wrap; font-size: .8rem; background: #8881; padding: .5rem; border-radius: 8px; max-height: 160px; overflow: auto; }
-.meta { font-size: .85rem; color: #555; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PiVo-ID 1.4M: Sintesis Suara Bahasa Indonesia di Browser</title>
+  <meta name="description" content="Demo sintesis suara Bahasa Indonesia PiVo-ID v12b INDspeech (1.401.562 parameter, 5,6 MB ONNX) yang berjalan penuh di browser lewat onnxruntime-web.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('pivo-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (_) {}
+    })();
+  </script>
 </head>
 <body>
-<h1>PiVo-ID 1.4M — Demo TTS Bahasa Indonesia</h1>
-<p>Fine-tune 1.4M parameter <a href="https://huggingface.co/empero-ai/PiVo-1.4M">PiVo-1.4M</a>
-untuk Bahasa Indonesia (16&nbsp;kHz mono, ONNX 5,6&nbsp;MB, suara Pi &amp; Vo).
-Bagian v6 bilingual (Indonesia + Inggris) masih tersimpan; model
-sekarang fokus Indonesia saja karena Inggris menurun saat retrained.
-Unduh dari <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m/releases/tag/v1.1.0">GitHub Release v1.1.0</a>.</p>
+  <a class="skip-link" href="#studio">Langsung ke studio</a>
 
-<div class="demo">
-  <h2>✍️ Coba langsung — generate di browser</h2>
-  <p>Model jalan <b>100% di browser kamu</b> via <code>onnxruntime-web</code> (4 file ONNX 5,6&nbsp;MB di <code>docs/models/</code>, tanpa server, tanpa install).
-  Ketik Bahasa Indonesia, pilih suara <b>Pi</b> (perempuan) / <b>Vo</b> (pria), klik <b>Generate</b>. Frontend = port JS dari <code>src_id/frontend.py</code> (token identik Python — teruji 10 kalimat paritas 100%).</p>
-  <textarea id="text" placeholder="Selamat pagi, apa kabar? Coba reduplikasi: Anak-anak berlari-larian mengejar layang-layang putus.">Selamat pagi, apa kabar?</textarea>
-  <div class="row">
-    <button id="generate" disabled>🔊 Generate</button>
-    <label>Suara
-      <select id="voice">
-        <option value="0" selected>Pi (perempuan)</option>
-        <option value="1">Vo (pria)</option>
-      </select>
-    </label>
-    <label>Deemphasis
-      <input id="deemph" type="number" step="0.01" min="0" max="0.99" value="0.88">
-    </label>
-  </div>
-  <div id="status">Memuat model…</div>
-  <div id="bar" hidden><div id="bar-fill"></div></div>
-  <div class="meta" id="tokens"></div>
-  <div class="meta" id="frames"></div>
-  <div class="meta" id="token-ratio"></div>
-  <div id="output"></div>
-  <details><summary>Normalisasi &amp; token (audit frontend)</summary><div id="normalized"></div></details>
-  <p style="font-size:.85rem;color:#555">Butuh teks panjang? Potong &lt; 3000 frame (≈ 150 token). Model pertama kali load ~5,6&nbsp;MB lalu cache di browser. Coba: <i>Tagihan Rp2.350.500, naik 12,5% dari bulan lalu.</i> atau <i>Pukul 08:00 WIB, suhu 28,5 derajat Celsius.</i></p>
-</div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="#studio">PiVo-ID 1.4M</a>
+      <nav class="site-nav" aria-label="Navigasi utama">
+        <a href="#studio">Studio</a>
+        <a href="#sampel">Sampel</a>
+        <a href="#tolok-ukur">Tolok Ukur</a>
+        <a href="#cli">CLI</a>
+        <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <span id="theme-toggle-label">Mode Gelap</span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-<h2>Dengarkan (sample v11, hasil offline select+0.88)</h2>
-<div class="grid">
-    <div class="card"><h2>Sapaan (Pi, v11)</h2><p class="sub">Selamat pagi, apa kabar? — suara Pi (perempuan).</p><audio controls preload="none" src="assets/pi-id.wav"></audio><p class="src"><a href="assets/pi-id.wav">assets/pi-id.wav</a></p></div>
-    <div class="card"><h2>R-trill + reduplikasi (v11)</h2><p class="sub">Rara meraba-raba ruji-ruji roda kereta yang berkarat parah.</p><audio controls preload="none" src="assets/t-r-2.wav"></audio><p class="src"><a href="assets/t-r-2.wav">assets/t-r-2.wav</a></p></div>
-    <div class="card"><h2>Reduplikasi berantai (v11)</h2><p class="sub">Anak-anak berlari-larian mengejar layang-layang putus …</p><audio controls preload="none" src="assets/t-redux-1.wav"></audio><p class="src"><a href="assets/t-redux-1.wav">assets/t-redux-1.wav</a></p></div>
-    <div class="card"><h2>Kalimat panjang (v11)</h2><p class="sub">Kakek duduk-duduk di teras belakang sambil memperhatikan …</p><audio controls preload="none" src="assets/t-stress-1.wav"></audio><p class="src"><a href="assets/t-stress-1.wav">assets/t-stress-1.wav</a></p></div>
-    <div class="card"><h2>Suffix -an (v11)</h2><p class="sub">Perusahaan itu mengumumkan hasil rapat pemegang saham hari ini.</p><audio controls preload="none" src="assets/t-perusahaan.wav"></audio><p class="src"><a href="assets/t-perusahaan.wav">assets/t-perusahaan.wav</a></p></div>
-    <div class="card"><h2>R-trill + reduplikasi (v10)</h2><p class="sub">Reduplikasi yang sama di v10 — bandingkan dengan v11 di atas.</p><audio controls preload="none" src="assets/t-r-2-v10.wav"></audio><p class="src"><a href="assets/t-r-2-v10.wav">assets/t-r-2-v10.wav</a></p></div>
-    <div class="card"><h2>v10 + frontend baru</h2><p class="sub">Model v10 dengan frontend koma baru, tanpa retraining.</p><audio controls preload="none" src="assets/t-r-2-fixed.wav"></audio><p class="src"><a href="assets/t-r-2-fixed.wav">assets/t-r-2-fixed.wav</a></p></div>
-</div>
+  <main class="container page-main">
+    <section id="studio" class="studio-grid" aria-labelledby="studio-heading">
+      <div class="studio-intro">
+        <h1 id="studio-heading" class="studio-title">Sintesis suara Bahasa Indonesia dalam 5,6 MB di browser.</h1>
+        <p class="studio-copy">
+          PiVo-ID v12b INDspeech (10.000 step) adalah model akustik dan vocoder 1.401.562 parameter
+          yang dilatih pada rekaman suara manusia studio 16 kHz. Seluruh proses normalisasi teks,
+          fonemisasi, dekoder, dan vocoder berjalan 100% lokal di browser lewat
+          <code>onnxruntime-web</code> tanpa server.
+        </p>
 
-<h2>Coba sendiri (Python, 5 baris)</h2>
-<pre><code>pip install -r requirements.txt
+        <dl class="spec-list" aria-label="Spesifikasi model">
+          <div class="spec-item">
+            <dt>Parameter</dt>
+            <dd>1.401.562</dd>
+          </div>
+          <div class="spec-item">
+            <dt>Ukuran ONNX</dt>
+            <dd>5,6 MB</dd>
+          </div>
+          <div class="spec-item">
+            <dt>Format Audio</dt>
+            <dd>16 kHz mono PCM16</dd>
+          </div>
+          <div class="spec-item">
+            <dt>Checkpoint Default</dt>
+            <dd>10.000 step v12b INDspeech</dd>
+          </div>
+        </dl>
+
+        <a class="release-link" href="https://github.com/ARBO-TEAM/pivo-id-1.4m/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">
+          Unduh rilis GitHub v1.1.0
+        </a>
+      </div>
+
+      <div class="workbench" aria-label="Studio sintesis suara">
+        <div class="workbench-header">
+          <h2 class="workbench-title">Meja Sintesis Lokal</h2>
+          <span class="workbench-meta">v12b INDspeech / leksikon v12</span>
+        </div>
+
+        <label class="field-label" for="text">Teks Bahasa Indonesia</label>
+        <textarea id="text" class="text-input" rows="3" spellcheck="false">Selamat pagi, apa kabar? Perusahaan Indonesia ini sudah siap untuk tahun depan.</textarea>
+
+        <div class="presets" role="group" aria-label="Contoh kalimat cepat">
+          <span class="presets-label">Contoh:</span>
+          <button type="button" class="preset-btn" data-preset="Selamat pagi, apa kabar? Saya baik, terima kasih.">Sapaan</button>
+          <button type="button" class="preset-btn" data-preset="Meraba-raba ruji-ruji kereta api dari Surabaya ke Semarang.">R-getar &amp; Reduplikasi</button>
+          <button type="button" class="preset-btn" data-preset="Perusahaan Indonesia ini sudah siap untuk tahun depan, bukan hanya bulan ini.">Kata Leksikon</button>
+          <button type="button" class="preset-btn" data-preset="Tagihan Rp2.350.500, naik 12,5% dari bulan lalu.">Angka &amp; Rupiah</button>
+        </div>
+
+        <div class="controls-row">
+          <div class="control-group">
+            <label for="voice">Suara</label>
+            <select id="voice" class="control-select">
+              <option value="0" selected>Pi (perempuan, v12b INDspeech)</option>
+              <option value="1">Vo (pria, bobot v11)</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="deemph">Deemphasis</label>
+            <input id="deemph" class="control-number" type="number" step="0.01" min="0" max="0.99" value="0.85">
+          </div>
+
+          <button id="generate" class="btn-primary" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+            <span id="generate-label">Memuat model...</span>
+          </button>
+        </div>
+
+        <div class="controls-footer">
+          <label class="checkbox-label" for="norm-peak">
+            <input id="norm-peak" type="checkbox" checked>
+            <span>Normalisasi volume (peak 0,85)</span>
+          </label>
+        </div>
+
+        <div id="status" class="status-bar" role="status" aria-live="polite">Memuat model ONNX...</div>
+        <div id="bar" class="progress-track" hidden>
+          <div id="bar-fill" class="progress-fill"></div>
+        </div>
+
+        <div id="output" class="output-stage">
+          <p id="stage-empty" class="stage-empty">Belum ada audio. Pilih contoh kalimat atau ketik teks lalu tekan Sintesis Suara.</p>
+          <p id="stage-loading" class="stage-loading" hidden>Menjalankan dekoder dan vocoder di browser...</p>
+          <p id="stage-error" class="stage-error" role="alert" hidden></p>
+
+          <div id="stage-ready" class="stage-ready" hidden>
+            <div class="waveform-wrap">
+              <canvas id="waveform" class="waveform-canvas" width="600" height="84" aria-label="Bentuk gelombang PCM hasil sintesis"></canvas>
+            </div>
+            <div class="audio-controls">
+              <audio id="audio-player" controls></audio>
+              <a id="download-wav" class="download-link" href="#" download="pivo-id-v12b.wav">Unduh WAV</a>
+            </div>
+            <div class="metrics-strip">
+              <span id="metric-tokens">0 token</span>
+              <span id="metric-frames">0 frame</span>
+              <span id="metric-seconds">0,00 detik</span>
+              <span id="metric-ratio">0,0 frame/token</span>
+            </div>
+          </div>
+        </div>
+
+        <details class="audit-details">
+          <summary>Audit frontend dan token fonem</summary>
+          <div class="audit-body">
+            <p id="audit-norm" class="audit-norm">Belum ada teks yang dinormalisasi.</p>
+            <pre id="normalized" class="audit-log">Log normalisasi dan simbol fonem akan muncul di sini setelah sintesis.</pre>
+          </div>
+        </details>
+
+        <p class="workbench-note">
+          Batas satu kalimat adalah 3.000 frame (sekitar 150 token). Empat berkas ONNX (5,6 MB) diunduh sekali lalu disimpan di cache browser.
+        </p>
+      </div>
+    </section>
+
+    <section id="sampel" class="section-band" aria-labelledby="samples-heading">
+      <div class="samples-header">
+        <div>
+          <h2 id="samples-heading" class="section-heading">Perbandingan Sampel Audio</h2>
+          <p class="section-lead">
+            Dengarkan hasil render offline v12b INDspeech (10.000 step, deemphasis 0,85, normalisasi peak 0,85) dibandingkan dengan v11 Supertonic sintetis (deemphasis 0,88).
+          </p>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Filter kelompok sampel">
+          <button type="button" class="tab-btn" role="tab" id="tab-v12b" aria-selected="true" data-filter="v12b">v12b INDspeech (Terbaru)</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-v11" aria-selected="false" tabindex="-1" data-filter="v11">v11 Supertonic</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-all" aria-selected="false" tabindex="-1" data-filter="all">Semua</button>
+        </div>
+      </div>
+
+      <div id="sample-list" class="sample-list" role="tabpanel" aria-labelledby="tab-v12b">
+        <article class="sample-row" data-group="v12b">
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v12b INDspeech</span>
+              <span class="sample-cer">CER 0,041</span>
+            </div>
+            <p class="sample-quote">Meraba-raba ruji-ruji kereta api dari Surabaya ke Semarang.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/v12b-t-r-trill.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/v12b-t-r-trill.wav" download>v12b-t-r-trill.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v12b">
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v12b INDspeech</span>
+              <span class="sample-cer">CER 0,047</span>
+            </div>
+            <p class="sample-quote">Perusahaan Indonesia ini sudah siap untuk tahun depan, bukan hanya bulan ini.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/v12b-t-leksikon.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/v12b-t-leksikon.wav" download>v12b-t-leksikon.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v12b">
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v12b INDspeech</span>
+              <span class="sample-cer">CER 0,068</span>
+            </div>
+            <p class="sample-quote">Banyak orang menyanyi dengan gembira di hari Minggu.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/v12b-t-ny.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/v12b-t-ny.wav" download>v12b-t-ny.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v12b">
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v12b INDspeech</span>
+              <span class="sample-cer">CER 0,105</span>
+            </div>
+            <p class="sample-quote">Selamat pagi, apa kabar? Saya baik, terima kasih.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/v12b-pi-id.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/v12b-pi-id.wav" download>v12b-pi-id.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v12b">
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v12b INDspeech</span>
+              <span class="sample-cer">CER 0,167</span>
+            </div>
+            <p class="sample-quote">Anak-anak sedang bermain bersama di halaman rumah.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/v12b-t-anak.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/v12b-t-anak.wav" download>v12b-t-anak.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v11" hidden>
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v11 Supertonic</span>
+              <span class="sample-cer">deemphasis 0,88</span>
+            </div>
+            <p class="sample-quote">Selamat pagi, apa kabar?</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/pi-id.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/pi-id.wav" download>pi-id.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v11" hidden>
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v11 Supertonic</span>
+              <span class="sample-cer">deemphasis 0,88</span>
+            </div>
+            <p class="sample-quote">Rara meraba-raba ruji-ruji roda kereta yang berkarat parah.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/t-r-2.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/t-r-2.wav" download>t-r-2.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v11" hidden>
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v11 Supertonic</span>
+              <span class="sample-cer">deemphasis 0,88</span>
+            </div>
+            <p class="sample-quote">Anak-anak berlari-larian mengejar layang-layang putus.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/t-redux-1.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/t-redux-1.wav" download>t-redux-1.wav</a>
+        </article>
+
+        <article class="sample-row" data-group="v11" hidden>
+          <div class="sample-info">
+            <div class="sample-meta">
+              <span class="sample-tag">v11 Supertonic</span>
+              <span class="sample-cer">deemphasis 0,88</span>
+            </div>
+            <p class="sample-quote">Perusahaan itu mengumumkan hasil rapat pemegang saham hari ini.</p>
+          </div>
+          <div class="sample-player">
+            <audio controls preload="none" src="assets/t-perusahaan.wav"></audio>
+          </div>
+          <a class="sample-file" href="assets/t-perusahaan.wav" download>t-perusahaan.wav</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-band bench-cli-grid" aria-label="Tolok ukur validasi dan CLI Python">
+      <div id="tolok-ukur" class="bench-col">
+        <h2 class="section-heading">Tolok Ukur Validasi</h2>
+        <p class="section-lead">
+          Catatan loss validasi fitur akustik dan durasi dari lima tahap pelatihan, beserta hasil verifikasi paritas ekspor ONNX v12b.
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Run</th>
+                <th scope="col">Korpus</th>
+                <th scope="col">Val feature / duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">v7</td>
+                <td>2.732 baris sintetis (ID-only, dari v6)</td>
+                <td class="mono">0.2016 / 0.0960</td>
+              </tr>
+              <tr>
+                <td class="mono">v8 sampai v10</td>
+                <td>Penambahan kosakata inkremental</td>
+                <td class="mono">0.1924 ke 0.1904</td>
+              </tr>
+              <tr>
+                <td class="mono">v11</td>
+                <td>4.386 baris sintetis, reduplikasi berkoma</td>
+                <td class="mono">0.1884 / 0.0747</td>
+              </tr>
+              <tr>
+                <td class="mono">v12 INDspeech (4.000 step)</td>
+                <td>1.949 baris suara manusia INDspeech_NEWS_TTS, leksikon v12</td>
+                <td class="mono">0.2347 / 0.0742</td>
+              </tr>
+              <tr class="row-highlight">
+                <td class="mono">v12b INDspeech (10.000 step)</td>
+                <td>Lanjutan +6.000 step INDspeech_NEWS_TTS (aktif di browser)</td>
+                <td class="mono">0.2295 / 0.0742</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="parity-note">
+          Paritas ONNX v12b (PyTorch terhadap ONNX): encoder 1.91e-06, log_durations 1.43e-06, decoder 8.34e-05 (batas lolos 2e-04).
+        </p>
+      </div>
+
+      <div id="cli" class="cli-col">
+        <h2 class="section-heading">Jalankan via Python</h2>
+        <p class="section-lead">
+          Render audio secara offline di mesin lokal dengan skrip CLI yang sama menggunakan model ONNX.
+        </p>
+
+        <div class="cli-card">
+          <div class="cli-toolbar">
+            <span class="cli-label">bash / powershell</span>
+            <button id="copy-cli" class="copy-btn" type="button">Salin perintah</button>
+          </div>
+          <pre class="cli-pre"><code id="cli-code">pip install -r requirements.txt
 unzip pivo-id-v11-onnx.zip
 python -I experiments/render_narration.py \
-  --model pivo-id-v11 --lang id --voice-id 0 \
+  --model pivo-id-v12b-indspeech --lang id --voice-id 0 \
+  --deemphasis 0.85 \
   --text "Selamat pagi, apa kabar?" --out coba.wav</code></pre>
+        </div>
+        <p id="copy-status" class="workbench-note" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+  </main>
 
-<h2>Hasil ukur (validasi)</h2>
-<table><tr><th>Run</th><th>Korpus</th><th>Val feature / duration</th></tr>
-      <tr><td>v7</td><td>2,732 rows (ID-only, from v6)</td><td>0.2016 / 0.0960</td></tr>
-      <tr><td>v8–v10</td><td>incremental vocabulary</td><td>0.1924 → 0.1904</td></tr>
-      <tr><td>v11</td><td>4,386 rows, comma-fixed reduplikasi</td><td>0.1884 / 0.0747</td></tr>
-</table>
-<p>ONNX parity v11: encoder 2.21e-06, log-durations 9.54e-07,
-decoder 7.15e-05 (gate 2e-04). Browser frontend JS↔Python paritas token 10/10 kalimat.
-Model card:
-<a href="https://github.com/ARBO-TEAM/pivo-id-1.4m/blob/main/MODEL_CARD.md">MODEL_CARD.md</a>
-· Lisensi: <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m/blob/main/LICENSE">LICENSE</a>
-(Apache-2.0; derivatif Supertonic Open RAIL-M — lihat model card).</p>
-<script type="module" src="app.js"></script>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">Release v1.1.0</a>
+        <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m/blob/main/MODEL_CARD.md" target="_blank" rel="noopener noreferrer">MODEL_CARD.md</a>
+        <a href="https://github.com/ARBO-TEAM/pivo-id-1.4m/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>
+      </div>
+      <p class="footer-license">
+        Kode dan bobot akustik: Apache-2.0. Vocoder FARGAN Opus: BSD-3-Clause. Data latih v12b: INDspeech_NEWS_TTS (CC BY-NC-SA 4.0 non-komersial oleh Sakti et al.).
+      </p>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>
