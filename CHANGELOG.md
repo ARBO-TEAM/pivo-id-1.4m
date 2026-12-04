@@ -3,6 +3,21 @@
 Releases are the ONNX zip + training checkpoint on the GitHub Releases page;
 the repo holds code, docs, and listening samples.
 
+## v1.4.0 — 2026-12-04 — PiVo-ID v14b (Libra GPU dual-voice, recommended)
+
+- Trained on 1,591 dual-voice Indonesian clips (1,406 train / 185 val, 1.69 h)
+  synthesised by PyTorch GPU Libra-TTS (`nina` voice 0, `omar` voice 1) with
+  fixed v12 Indonesian G2P lexicon (`LEKSIKON` + `ny -> N Y`), channel-weighted
+  `fargan-clean` loss, and per-utterance cepstral std-matching loss (`--std-weight 0.35`).
+- Inference adds Global Variance cepstral sharpening (`cepstral_scale=1.15`),
+  selective refinement, `deemphasis=0.85`, and `warmup_frames=4` in both Python
+  and browser (`docs/pivo.js`).
+- Measured results (10 dual-voice test clips): mean UTMOS22 Strong **2.7290**
+  (Omar mean 2.9095, peak 3.3888; Nina mean 2.5485, peak 2.8191), mean CTC CER
+  **0.0169**, val feature 0.1966 / duration 0.0581.
+- ONNX parity: encoder 2.15e-06, log-durations 1.43e-06, decoder 7.25e-05.
+- Release asset: `pivo-id-v14b-onnx.zip` (5.02 MB).
+
 ## v1.1.0 — 2026-11-09 — PiVo-ID v11 (Indonesian-only, recommended)
 
 - Frontend reduplikasi fix: "meraba-raba" now expands to full copies
