@@ -288,6 +288,64 @@ class TestG2P(unittest.TestCase):
         self.assertEqual(res.symbols[-1], "<eos>")
         self.assertIn("November", res.normalized_text)
 
+    def test_tech_loanword_lexicon_entries(self):
+        loanwords = (
+            "template", "dashboard", "login", "logout", "layout", "compass",
+            "refactor", "server", "client", "browser", "filter", "slider",
+            "feature", "update", "upload", "download", "online", "offline",
+            "system", "database", "backend", "frontend", "deploy", "release",
+            "cloud", "token", "cache", "query", "modal", "sidebar", "navbar",
+            "header", "footer", "dropdown", "widget", "metric", "workflow",
+            "workspace", "tenant", "kredensial", "hierarki", "visual",
+            "monokrom", "desain",
+        )
+        for word in loanwords:
+            self.assertIn(word, fe.LEKSIKON, word)
+            phones = fe.LEKSIKON[word]
+            self.assertGreater(len(phones), 0, word)
+            for sym in phones:
+                self.assertIn(sym, fe.SYMBOLS, f"{word}: {sym}")
+            res = fe.phonemize(word)
+            self.assertEqual(res.symbols[1:-1], tuple(phones), word)
+            self.assertTrue(any("(lexicon)" in entry for entry in res.mapping_log), word)
+
+    def test_js_frontend_lexicon_parity(self):
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node not installed")
+        frontend_js = (Path(__file__).resolve().parents[1] / "docs" / "frontend.js").as_uri()
+        samples = sorted(fe.LEKSIKON.keys()) + [
+            "Desain dashboard monokrom ini memudahkan workflow login dan deploy cloud.",
+        ]
+        script = f"""
+const {{ phonemize }} = await import({json.dumps(frontend_js)});
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+const inputs = JSON.parse(raw);
+const out = inputs.map((text) => {{
+  const r = phonemize(text);
+  return {{ symbols: r.symbols, tokenIds: r.tokenIds }};
+}});
+process.stdout.write(JSON.stringify(out));
+"""
+        proc = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            input=json.dumps(samples),
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        js_results = json.loads(proc.stdout)
+        for text, js_res in zip(samples, js_results):
+            py_res = fe.phonemize(text)
+            self.assertEqual(js_res["symbols"], list(py_res.symbols), text)
+            self.assertEqual(js_res["tokenIds"], list(py_res.token_ids), text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

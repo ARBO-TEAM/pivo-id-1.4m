@@ -209,3 +209,154 @@ process.stdout.write(JSON.stringify(outputs));
         js_out = np.asarray(js_flat, dtype=np.float32).reshape(case.shape)
         max_diff = float(np.max(np.abs(js_out - py_out)))
         assert max_diff <= 1e-5, f"JS/Python sharpenCepstra parity mismatch: max_diff={max_diff}"
+
+
+def test_split_sentences_edge_cases():
+    from render_student import split_sentences
+
+    assert split_sentences("") == []
+    assert split_sentences("   \n\t  ") == []
+    assert split_sentences("... ? ! ;") == []
+    assert split_sentences("Selamat pagi, apa kabar?") == ["Selamat pagi, apa kabar?"]
+    assert split_sentences("Harga Rp 25.000, nilainya 3,14.") == ["Harga Rp 25.000, nilainya 3,14."]
+    assert split_sentences("Kalimat satu. Kalimat dua? Kalimat tiga! Kalimat empat; selesai.") == [
+        "Kalimat satu.",
+        "Kalimat dua?",
+        "Kalimat tiga!",
+        "Kalimat empat;",
+        "selesai.",
+    ]
+    long_clause = (
+        "Sistem dashboard ini menampilkan metrik utama, "
+        "mengelola kredensial tenant secara aman, "
+        "dan mempercepat workflow deploy ke cloud setiap hari."
+    )
+    chunks = split_sentences(long_clause, max_words=10)
+    assert len(chunks) == 3
+    assert chunks[0].endswith(",")
+    assert chunks[1].endswith(",")
+    assert chunks[2].endswith(".")
+    assert all(len(c.split()) <= 10 for c in chunks)
+    no_comma = " ".join(f"kata{i}" for i in range(20)) + "."
+    assert split_sentences(no_comma, max_words=16) == [no_comma]
+    with pytest.raises(ValueError):
+        split_sentences("Halo.", max_words=0)
+
+
+def test_stitch_audio_chunks_fades_pause_and_normalization():
+    from render_student import stitch_audio_chunks
+
+    assert len(stitch_audio_chunks([])) == 0
+    a = np.ones(400, dtype=np.float32) * 0.5
+    b = np.ones(400, dtype=np.float32) * -0.5
+    stitched = stitch_audio_chunks([a, b], sample_rate=16000, pause_ms=280, fade_ms=5.0, normalize_peak=0.85)
+    assert len(stitched) == 400 + 4480 + 400
+    assert stitched[0] == 0.0
+    assert abs(stitched[399]) < 1e-6
+    assert np.all(stitched[400:4880] == 0.0)
+    assert stitched[4880] == 0.0
+    assert abs(stitched[-1]) < 1e-6
+    assert np.isclose(np.max(np.abs(stitched)), 0.85, atol=1e-5)
+    assert np.max(np.abs(stitched)) < 1.0
+
+
+def test_js_split_sentences_and_stitch_matches_python():
+    from render_student import split_sentences, stitch_audio_chunks
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not installed")
+
+    text_cases = [
+        ("", 16),
+        ("... ! ?", 16),
+        ("Selamat pagi.", 16),
+        ("Halo! Apa kabar? Baik; terima kasih.", 16),
+        (
+            "Desain dashboard monokrom ini menampilkan metrik utama, "
+            "mengelola kredensial tenant dengan hierarki jelas, "
+            "serta mempercepat workflow deploy ke cloud.",
+            10,
+        ),
+        ("Harga Rp 25.000 dan 3,14 selesai.", 16),
+    ]
+    rng = np.random.default_rng(99)
+    c1 = rng.normal(0.0, 0.4, size=320).astype(np.float32)
+    c2 = rng.normal(0.0, 0.8, size=480).astype(np.float32)
+
+    pivo_js = (ROOT / "docs" / "pivo.js").as_uri()
+    script = f"""
+import {{ registerHooks }} from 'node:module';
+registerHooks({{
+  resolve(specifier, context, nextResolve) {{
+    if (specifier.startsWith('https://')) {{
+      return {{ shortCircuit: true, url: 'data:text/javascript,export default {{}};' }};
+    }}
+    return nextResolve(specifier, context);
+  }},
+}});
+const {{ splitSentences, stitchAudioChunks }} = await import({json.dumps(pivo_js)});
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+const data = JSON.parse(raw);
+const splits = data.textCases.map(([t, mw]) => splitSentences(t, mw));
+const stitched = Array.from(stitchAudioChunks(
+  data.chunks.map((arr) => new Float32Array(arr)),
+  {{ sampleRate: 16000, pauseMs: 280, fadeMs: 5, normalizePeak: 0.85 }},
+));
+process.stdout.write(JSON.stringify({{ splits, stitched }}));
+"""
+    payload = {"textCases": text_cases, "chunks": [c1.tolist(), c2.tolist()]}
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    js_res = json.loads(proc.stdout)
+    for (text, max_words), js_split in zip(text_cases, js_res["splits"]):
+        assert js_split == split_sentences(text, max_words=max_words), (text, max_words)
+
+    py_stitched = stitch_audio_chunks([c1, c2], sample_rate=16000, pause_ms=280, fade_ms=5.0, normalize_peak=0.85)
+    js_stitched = np.asarray(js_res["stitched"], dtype=np.float32)
+    assert js_stitched.shape == py_stitched.shape
+    assert float(np.max(np.abs(js_stitched - py_stitched))) <= 1e-5
+
+
+def test_master_voiceover_16k_dsp():
+    from render_student import master_voiceover_16k
+
+    assert len(master_voiceover_16k(np.zeros(0, dtype=np.float32))) == 0
+    silent = master_voiceover_16k(np.zeros(1600, dtype=np.float32))
+    assert np.isfinite(silent).all()
+    assert not np.any(silent)
+
+    sr = 16000
+    t = np.arange(sr, dtype=np.float64) / sr
+    # Mix DC + 35 Hz rumble + 1000 Hz reference + 3000 Hz presence + hot transient.
+    sig = (
+        0.5
+        + 0.4 * np.sin(2 * np.pi * 35 * t)
+        + 0.3 * np.sin(2 * np.pi * 1000 * t)
+        + 0.3 * np.sin(2 * np.pi * 3000 * t)
+    ).astype(np.float32)
+    out = master_voiceover_16k(sig, sample_rate=sr, target_peak=0.85)
+    assert out.shape == sig.shape
+    assert out.dtype == np.float32
+    assert np.isfinite(out).all()
+    peak = float(np.max(np.abs(out)))
+    assert 0.84 <= peak <= 0.855
+    assert int(np.sum(np.abs(out) >= 1.0)) == 0
+
+    # Measure steady-state second half to avoid initial filter transient.
+    steady = out[sr // 2:]
+    freqs = np.fft.rfftfreq(len(steady), 1.0 / sr)
+    spec = np.abs(np.fft.rfft(steady))
+    dc_mag = spec[0]
+    mag_35 = spec[np.argmin(np.abs(freqs - 35))]
+    mag_1000 = spec[np.argmin(np.abs(freqs - 1000))]
+    mag_3000 = spec[np.argmin(np.abs(freqs - 3000))]
+    assert dc_mag < mag_1000 * 0.02
+    assert mag_35 < mag_1000 * 0.35
+    assert mag_3000 > mag_1000 * 1.15

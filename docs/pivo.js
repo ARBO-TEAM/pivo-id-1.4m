@@ -4,6 +4,7 @@
 'use strict';
 
 import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/ort.wasm.min.mjs';
+import { phonemize } from './frontend.js';
 
 const ORT_DIST = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/';
 const MODEL_URLS = {
@@ -167,6 +168,96 @@ export function sharpenCepstra(feats, numFrames, scale = 1.15) {
   return out;
 }
 
+export function splitSentences(text, maxWords = 16) {
+  if (!Number.isInteger(maxWords) || maxWords < 1) throw new RangeError('maxWords must be >= 1');
+  const cleaned = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  const rawSentences = cleaned.split(/(?<=[.?!;])\s+/).map((s) => s.trim()).filter(Boolean);
+  const chunks = [];
+  for (const sentence of rawSentences) {
+    if (!/[A-Za-z0-9]/.test(sentence)) continue;
+    if (sentence.split(' ').length <= maxWords || !sentence.includes(',')) {
+      chunks.push(sentence);
+      continue;
+    }
+    const clauses = sentence.split(/(?<=,)\s+/).map((c) => c.trim()).filter(Boolean);
+    let current = '';
+    let currentWords = 0;
+    for (const clause of clauses) {
+      const w = clause.split(' ').length;
+      if (current && currentWords + w > maxWords) {
+        chunks.push(current);
+        current = clause;
+        currentWords = w;
+      } else if (current) {
+        current = `${current} ${clause}`;
+        currentWords += w;
+      } else {
+        current = clause;
+        currentWords = w;
+      }
+    }
+    if (current) chunks.push(current);
+  }
+  return chunks;
+}
+
+export function stitchAudioChunks(chunks, { sampleRate = 16000, pauseMs = 280, fadeMs = 5, normalizePeak = 0.85 } = {}) {
+  if (sampleRate <= 0) throw new RangeError('sampleRate must be > 0');
+  if (pauseMs < 0) throw new RangeError('pauseMs must be >= 0');
+  if (fadeMs < 0) throw new RangeError('fadeMs must be >= 0');
+  if (!Number.isFinite(normalizePeak) || normalizePeak < 0) throw new RangeError('normalizePeak must be finite and >= 0');
+  if (!chunks || chunks.length === 0) return new Float32Array(0);
+  if (chunks.length === 1) {
+    const out = new Float32Array(chunks[0]);
+    if (normalizePeak > 0 && out.length > 0) {
+      let peak = 0;
+      for (let i = 0; i < out.length; i++) {
+        const a = Math.abs(out[i]);
+        if (a > peak) peak = a;
+      }
+      if (peak > 1e-6) {
+        const scale = normalizePeak / peak;
+        for (let i = 0; i < out.length; i++) out[i] *= scale;
+      }
+    }
+    return out;
+  }
+  const pauseSamples = Math.round(sampleRate * pauseMs / 1000);
+  const fadeSamples = Math.round(sampleRate * fadeMs / 1000);
+  let totalLen = pauseSamples * (chunks.length - 1);
+  for (const c of chunks) totalLen += c.length;
+  const out = new Float32Array(totalLen);
+  let off = 0;
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const seg = new Float32Array(chunks[idx]);
+    const n = Math.min(fadeSamples, Math.floor(seg.length / 2));
+    if (n > 0) {
+      for (let i = 0; i < n; i++) {
+        seg[i] *= 0.5 * (1 - Math.cos(Math.PI * i / n));
+      }
+      for (let i = 0; i < n; i++) {
+        seg[seg.length - n + i] *= 0.5 * (1 + Math.cos(Math.PI * (i + 1) / n));
+      }
+    }
+    out.set(seg, off);
+    off += seg.length;
+    if (idx < chunks.length - 1) off += pauseSamples;
+  }
+  if (normalizePeak > 0 && out.length > 0) {
+    let peak = 0;
+    for (let i = 0; i < out.length; i++) {
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak > 1e-6) {
+      const scale = normalizePeak / peak;
+      for (let i = 0; i < out.length; i++) out[i] *= scale;
+    }
+  }
+  return out;
+}
+
 /**
  * tokenIds -> { pcm: Float32Array, frames, seconds }.
  * Mirrors Runtime.iter_audio: decoder KV cache in 16-frame chunks, vocoder
@@ -294,6 +385,62 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     }
   }
   return { pcm: finalPcm, frames: total, seconds: total / 100 };
+}
+
+export async function synthesizeText(
+  text,
+  voice = 0,
+  {
+    speed = 1.0,
+    deemphasisCoef = 0.85,
+    normalizePeak = 0.85,
+    selective = true,
+    warmupFrames = 4,
+    cepstralScale = 1.15,
+    pauseMs = 280,
+    maxWords = 16,
+    chunk = true,
+    onProgress,
+  } = {},
+) {
+  if (pauseMs < 0) throw new RangeError('pauseMs must be >= 0');
+  const useChunking = chunk && pauseMs > 0;
+  const chunks = useChunking ? splitSentences(text, maxWords) : [text];
+  if (chunks.length <= 1) {
+    const parsed = phonemize(text);
+    const res = await synthesize(parsed.tokenIds, voice, {
+      speed,
+      deemphasisCoef,
+      normalizePeak,
+      selective,
+      warmupFrames,
+      cepstralScale,
+      onProgress,
+    });
+    return { ...res, chunks: 1, tokenIds: parsed.tokenIds };
+  }
+  const prog = onProgress || (() => {});
+  const pcmChunks = [];
+  let totalFrames = 0;
+  const allTokenIds = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const parsed = phonemize(chunks[i]);
+    allTokenIds.push(...parsed.tokenIds);
+    const res = await synthesize(parsed.tokenIds, voice, {
+      speed,
+      deemphasisCoef,
+      normalizePeak: 0,
+      selective,
+      warmupFrames,
+      cepstralScale,
+      onProgress: (p, label) => prog((i + p) / chunks.length, label),
+    });
+    pcmChunks.push(res.pcm);
+    totalFrames += res.frames;
+  }
+  const pcm = stitchAudioChunks(pcmChunks, { sampleRate: 16000, pauseMs, fadeMs: 5, normalizePeak });
+  prog(1, 'Selesai.');
+  return { pcm, frames: totalFrames, seconds: pcm.length / 16000, chunks: chunks.length, tokenIds: allTokenIds };
 }
 
 export function pcmToWavBlob(pcm, sampleRate = 16000) {
