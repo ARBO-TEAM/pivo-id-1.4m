@@ -116,12 +116,14 @@ def frame_energy_db(pcm16: np.ndarray) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- model
-def load_ctc(model_dir: Path):
+def load_ctc(model_dir: Path, device: str | None = None):
+    import torch
     from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
 
+    dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     processor = Wav2Vec2Processor.from_pretrained(str(model_dir), local_files_only=True)
     model = Wav2Vec2ForCTC.from_pretrained(str(model_dir), local_files_only=True)
-    model.eval()
+    model.to(dev).eval()
     return processor, model
 
 
@@ -134,9 +136,10 @@ def ctc_runs(processor, model, pcm16: np.ndarray) -> tuple[list, int]:
     import torch
 
     audio = pcm16.astype(np.float32) / 32768.0
+    dev = next(model.parameters()).device
     inputs = processor(audio, sampling_rate=SR, return_tensors="pt")
     with torch.no_grad():
-        logits = model(inputs.input_values).logits[0]
+        logits = model(inputs.input_values.to(dev)).logits[0].cpu()
     n_frames = int(logits.shape[0])
     ids = logits.argmax(dim=-1).tolist()
     blank = model.config.pad_token_id

@@ -146,11 +146,11 @@
   ],
   "verification": {
     "encoder": {
-      "max_absolute_error": 1.9073486328125e-06,
+      "max_absolute_error": 2.6226043701171875e-06,
       "bytes": 1783481
     },
     "decoder": {
-      "max_absolute_error": 8.344650268554688e-05,
+      "max_absolute_error": 8.0108642578125e-05,
       "bytes": 721228
     },
     "conditioning": {
@@ -189,8 +189,8 @@
   "frontend": "pivo-id-en-v1",
   "source_checkpoint": {
     "file": "best.pt",
-    "sha256": "20331ad122af011d5379e886fb6cd269346d168e2991e4b1f5ae62c86be034a8",
+    "sha256": "5363e0c3a9e39fe573d0561e227155bbcbd491e47714cb80907b48692cd983ed",
     "kind": "pivo-acoustic-train-v1",
-    "step": 3600
+    "step": 9000
   }
 }
