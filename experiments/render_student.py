@@ -58,6 +58,19 @@ def refine_pivo_features(features: np.ndarray) -> np.ndarray:
     return out
 
 
+def sharpen_cepstra(features: np.ndarray, scale: float = 1.15) -> np.ndarray:
+    """Scale per-utterance deviation of cepstral channels 1..17 around their mean."""
+    out = np.asarray(features, dtype=np.float32).copy()
+    if out.ndim != 2 or out.shape[1] != 20:
+        raise ValueError("expected features with shape [frames, 20]")
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("scale must be finite and > 0")
+    if len(out) >= 2 and scale != 1.0:
+        mean = out[:, 1:18].mean(axis=0, keepdims=True)
+        out[:, 1:18] = mean + scale * (out[:, 1:18] - mean)
+    return out
+
+
 def clean_audio_16k(wav: np.ndarray) -> np.ndarray:
     """Offline gentle bandpass and high-frequency spectral gate; preserve level."""
     audio = np.asarray(wav, dtype=np.float32)
@@ -98,7 +111,8 @@ def clean_audio_16k(wav: np.ndarray) -> np.ndarray:
 def features_to_audio(model_dir: Path, feats: np.ndarray, *, threads: int = 2,
                       smooth: bool = False, selective: bool = False,
                       deemphasis_coefficient: float = 0.85,
-                      warmup_frames: int = 0) -> np.ndarray:
+                      warmup_frames: int = 0,
+                      cepstral_scale: float = 1.0) -> np.ndarray:
     """FARGAN 20-dim features [frames, 20] -> 16 kHz PCM."""
     if smooth and selective:
         raise ValueError("choose only one feature smoothing method")
@@ -106,6 +120,8 @@ def features_to_audio(model_dir: Path, feats: np.ndarray, *, threads: int = 2,
         raise ValueError("deemphasis coefficient must be in [0, 1)")
     if warmup_frames < 0:
         raise ValueError("warmup_frames must be non-negative")
+    if not np.isfinite(cepstral_scale) or cepstral_scale <= 0:
+        raise ValueError("cepstral_scale must be finite and > 0")
     import onnxruntime as ort
 
     sys.path.insert(0, str(ROOT / "PiVo-1.4M"))
@@ -126,6 +142,8 @@ def features_to_audio(model_dir: Path, feats: np.ndarray, *, threads: int = 2,
         feats = smooth_acoustic_features(feats)
     else:
         feats = np.asarray(feats, dtype=np.float32)
+    if cepstral_scale != 1.0:
+        feats = sharpen_cepstra(feats, cepstral_scale)
     n = feats.shape[0]
     warmup = warmup_frames if n > 0 else 0
     if warmup > 0:

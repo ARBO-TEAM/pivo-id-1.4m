@@ -33,7 +33,15 @@ sys.path.insert(0, str(ROOT / "src_id"))
 from acoustic import CONFIG, phase_features  # noqa: E402
 from acoustic import load_pivo_checkpoint  # noqa: E402
 
-CACHE_NAMES = ["key0", "value0", "key1", "value1"]
+def cache_names_for(decoder_layers: int) -> list[str]:
+    names: list[str] = []
+    for i in range(decoder_layers):
+        names.append(f"key{i}")
+        names.append(f"value{i}")
+    return names
+
+
+CACHE_NAMES = cache_names_for(CONFIG["decoder_layers"])
 
 TEST_TEXT = {
     "en": "Hello, my name is Vo. How many parameters does a voice need?",
@@ -55,9 +63,9 @@ class DecoderGraph(nn.Module):
         super().__init__()
         self.model = model
 
-    def forward(self, expanded, position, key0, value0, key1, value1):
-        features, caches = self.model.decode_step(expanded, position, [key0, value0, key1, value1])
-        return (features, *caches)
+    def forward(self, expanded, position, *caches):
+        features, new_caches = self.model.decode_step(expanded, position, list(caches))
+        return (features, *new_caches)
 
 
 def sha256(path: Path) -> str:
@@ -81,16 +89,17 @@ def export(model, onnx_dir: Path) -> None:
 
     c = model.config
     hd = c["width"] // c["heads"]
-    caches = [torch.zeros(1, c["kv_heads"], 5, hd) for _ in CACHE_NAMES]
+    cache_names = cache_names_for(c["decoder_layers"])
+    caches = [torch.zeros(1, c["kv_heads"], 5, hd) for _ in cache_names]
     dyn = {"expanded": {0: "batch", 1: "frames"}, "features": {0: "batch", 1: "frames"}}
-    for n in CACHE_NAMES:
+    for n in cache_names:
         dyn[n] = {0: "batch", 2: "history"}
         dyn[n + "_out"] = {0: "batch", 2: "new_history"}
     torch.onnx.export(
         DecoderGraph(model).eval(), (torch.zeros(1, 7, c["width"] + 4), torch.tensor(5), *caches),
         str(onnx_dir / "decoder.onnx"), dynamo=False, opset_version=17,
-        input_names=["expanded", "position", *CACHE_NAMES],
-        output_names=["features", *[n + "_out" for n in CACHE_NAMES]], dynamic_axes=dyn)
+        input_names=["expanded", "position", *cache_names],
+        output_names=["features", *[n + "_out" for n in cache_names]], dynamic_axes=dyn)
     model.eval()  # the exporter restores the wrapper's train/eval flag; force eval
 
 
@@ -115,6 +124,7 @@ def check(model, onnx_dir: Path, toks_by_lang: dict[str, list[int]], voices, tol
     dec = ort.InferenceSession(str(onnx_dir / "decoder.onnx"), providers=["CPUExecutionProvider"])
     c = model.config
     hd = c["width"] // c["heads"]
+    cache_names = cache_names_for(c["decoder_layers"])
     worst = {"encoder": 0.0, "log_durations": 0.0, "decoder": 0.0}
     for toks in toks_by_lang.values():
         for voice in voices:
@@ -133,13 +143,13 @@ def check(model, onnx_dir: Path, toks_by_lang: dict[str, list[int]], voices, tol
             with torch.no_grad():
                 ref = model.denormalize(model.decode(torch.from_numpy(expanded))).numpy()
             for chunk in (1, 16, 47):
-                cache = {n: np.zeros((1, c["kv_heads"], 0, hd), np.float32) for n in CACHE_NAMES}
+                cache = {n: np.zeros((1, c["kv_heads"], 0, hd), np.float32) for n in cache_names}
                 out = []
                 for p in range(0, expanded.shape[1], chunk):
                     r = dec.run(None, {"expanded": expanded[:, p:p + chunk],
                                        "position": np.array(p, np.int64), **cache})
                     out.append(r[0])
-                    cache = dict(zip(CACHE_NAMES, r[1:]))
+                    cache = dict(zip(cache_names, r[1:]))
                 worst["decoder"] = max(worst["decoder"],
                                        float(np.abs(np.concatenate(out, 1) - ref).max()))
     print("ONNX vs PyTorch max abs diff:", {k: f"{v:.2e}" for k, v in worst.items()})
@@ -191,8 +201,10 @@ def main(argv=None) -> int:
     meta["frontend"] = "pivo-id-en-v1"
     meta["source_checkpoint"] = {"file": a.ckpt.name, "sha256": sha256(a.ckpt),
                                  "kind": ck.get("format"), "step": ck.get("step")}
+    meta["cache_names"] = cache_names_for(model.config["decoder_layers"])
     meta["parameters"] = dict(base["parameters"], provisional_name=a.name,
                               total_parameters=acoustic + vocoder,
+                              under_5m=acoustic + vocoder <= 5_000_000,
                               within_1_5m=acoustic + vocoder <= 1_500_000)
     meta["parameters"]["components"] = dict(
         base["parameters"]["components"],

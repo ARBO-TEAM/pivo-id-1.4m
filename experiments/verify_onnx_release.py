@@ -56,14 +56,25 @@ def onnx_features(model_dir: Path, token_ids: list[int], voice: int, speed: floa
     phase = phase_features(torch.from_numpy(dur[0]), c["max_token_frames"]).numpy()[None]
     expanded = np.concatenate((expanded, phase), axis=-1).astype(np.float32)
 
-    caches = {n: np.zeros((1, c["kv_heads"], 0, c["width"] // c["heads"]), np.float32)
-              for n in meta["cache_names"]}
+    width = int(c["width"])
+    heads = int(c["heads"])
+    kv_heads = int(c["kv_heads"])
+    decoder_layers = int(c.get("decoder_layers", 2))
+    head_dim = width // heads
+    default_cache_names = [
+        f"{kind}{i}" for i in range(decoder_layers) for kind in ("key", "value")
+    ]
+    cache_names = list(meta.get("cache_names") or default_cache_names)
+    if len(cache_names) != 2 * decoder_layers:
+        cache_names = default_cache_names
+
+    caches = {n: np.zeros((1, kv_heads, 0, head_dim), np.float32) for n in cache_names}
     out = []
     for pos in range(0, expanded.shape[1], 16):
         r = dec.run(None, {"expanded": expanded[:, pos:pos + 16],
                            "position": np.array(pos, np.int64), **caches})
         out.append(r[0])
-        caches = dict(zip(meta["cache_names"], r[1:]))
+        caches = dict(zip(cache_names, r[1:]))
     return np.concatenate(out, axis=1)[0]
 
 

@@ -36,6 +36,7 @@ def main() -> int:
     modes.add_argument("--selective", action="store_true", help="apply selective feature smoothing without offline DSP")
     ap.add_argument("--deemphasis", type=float, default=0.85, help="deemphasis coefficient (default: 0.85)")
     ap.add_argument("--warmup-frames", type=int, default=None, help="vocoder warmup frames (default: 4 with --selective, else 0)")
+    ap.add_argument("--cepstral-scale", type=float, default=None, help="cepstral variance scale (default: 1.15 with --selective, else 1.0)")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     if a.out.exists():
@@ -52,8 +53,10 @@ def main() -> int:
     if not np.isfinite(feats).all():
         raise SystemExit("non-finite features")
     warmup_frames = (4 if a.selective else 0) if a.warmup_frames is None else a.warmup_frames
+    cepstral_scale = (1.15 if a.selective else 1.0) if a.cepstral_scale is None else a.cepstral_scale
     pcm = features_to_audio(a.model, feats, smooth=a.smooth, selective=a.selective,
-                            deemphasis_coefficient=a.deemphasis, warmup_frames=warmup_frames)
+                            deemphasis_coefficient=a.deemphasis, warmup_frames=warmup_frames,
+                            cepstral_scale=cepstral_scale)
     if a.smooth:
         pcm = clean_audio_16k(pcm)
     pcm = np.clip(pcm, -1, 1)

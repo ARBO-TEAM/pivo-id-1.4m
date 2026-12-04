@@ -1,0 +1,202 @@
+[
+  {
+    "folder": "experiments\\eval\\v14_gv115",
+    "count": 10,
+    "mean": 2.7034,
+    "std": 0.3063,
+    "min": 2.2148,
+    "max": 3.3611,
+    "files": [
+      {
+        "file": "v0_nina_pi-id.wav",
+        "utmos": 2.7517
+      },
+      {
+        "file": "v0_nina_t-anak.wav",
+        "utmos": 2.6491
+      },
+      {
+        "file": "v0_nina_t-leksikon.wav",
+        "utmos": 2.5949
+      },
+      {
+        "file": "v0_nina_t-ny.wav",
+        "utmos": 2.3626
+      },
+      {
+        "file": "v0_nina_t-r-trill.wav",
+        "utmos": 2.2148
+      },
+      {
+        "file": "v1_omar_pi-id.wav",
+        "utmos": 3.3611
+      },
+      {
+        "file": "v1_omar_t-anak.wav",
+        "utmos": 2.9615
+      },
+      {
+        "file": "v1_omar_t-leksikon.wav",
+        "utmos": 2.9216
+      },
+      {
+        "file": "v1_omar_t-ny.wav",
+        "utmos": 2.5847
+      },
+      {
+        "file": "v1_omar_t-r-trill.wav",
+        "utmos": 2.6322
+      }
+    ]
+  },
+  {
+    "folder": "experiments\\eval\\v14b_gv100",
+    "count": 10,
+    "mean": 2.6768,
+    "std": 0.3195,
+    "min": 2.1639,
+    "max": 3.339,
+    "files": [
+      {
+        "file": "v0_nina_pi-id.wav",
+        "utmos": 2.8029
+      },
+      {
+        "file": "v0_nina_t-anak.wav",
+        "utmos": 2.5193
+      },
+      {
+        "file": "v0_nina_t-leksikon.wav",
+        "utmos": 2.4756
+      },
+      {
+        "file": "v0_nina_t-ny.wav",
+        "utmos": 2.3454
+      },
+      {
+        "file": "v0_nina_t-r-trill.wav",
+        "utmos": 2.1639
+      },
+      {
+        "file": "v1_omar_pi-id.wav",
+        "utmos": 3.339
+      },
+      {
+        "file": "v1_omar_t-anak.wav",
+        "utmos": 2.9486
+      },
+      {
+        "file": "v1_omar_t-leksikon.wav",
+        "utmos": 2.8629
+      },
+      {
+        "file": "v1_omar_t-ny.wav",
+        "utmos": 2.5578
+      },
+      {
+        "file": "v1_omar_t-r-trill.wav",
+        "utmos": 2.7526
+      }
+    ]
+  },
+  {
+    "folder": "experiments\\eval\\v14b_gv108",
+    "count": 10,
+    "mean": 2.718,
+    "std": 0.294,
+    "min": 2.2549,
+    "max": 3.396,
+    "files": [
+      {
+        "file": "v0_nina_pi-id.wav",
+        "utmos": 2.8094
+      },
+      {
+        "file": "v0_nina_t-anak.wav",
+        "utmos": 2.58
+      },
+      {
+        "file": "v0_nina_t-leksikon.wav",
+        "utmos": 2.5981
+      },
+      {
+        "file": "v0_nina_t-ny.wav",
+        "utmos": 2.4604
+      },
+      {
+        "file": "v0_nina_t-r-trill.wav",
+        "utmos": 2.2549
+      },
+      {
+        "file": "v1_omar_pi-id.wav",
+        "utmos": 3.396
+      },
+      {
+        "file": "v1_omar_t-anak.wav",
+        "utmos": 2.9575
+      },
+      {
+        "file": "v1_omar_t-leksikon.wav",
+        "utmos": 2.7919
+      },
+      {
+        "file": "v1_omar_t-ny.wav",
+        "utmos": 2.5819
+      },
+      {
+        "file": "v1_omar_t-r-trill.wav",
+        "utmos": 2.75
+      }
+    ]
+  },
+  {
+    "folder": "experiments\\eval\\v14b_gv115",
+    "count": 10,
+    "mean": 2.729,
+    "std": 0.3005,
+    "min": 2.284,
+    "max": 3.3888,
+    "files": [
+      {
+        "file": "v0_nina_pi-id.wav",
+        "utmos": 2.8191
+      },
+      {
+        "file": "v0_nina_t-anak.wav",
+        "utmos": 2.6716
+      },
+      {
+        "file": "v0_nina_t-leksikon.wav",
+        "utmos": 2.6292
+      },
+      {
+        "file": "v0_nina_t-ny.wav",
+        "utmos": 2.3384
+      },
+      {
+        "file": "v0_nina_t-r-trill.wav",
+        "utmos": 2.284
+      },
+      {
+        "file": "v1_omar_pi-id.wav",
+        "utmos": 3.3888
+      },
+      {
+        "file": "v1_omar_t-anak.wav",
+        "utmos": 3.0241
+      },
+      {
+        "file": "v1_omar_t-leksikon.wav",
+        "utmos": 2.7458
+      },
+      {
+        "file": "v1_omar_t-ny.wav",
+        "utmos": 2.64
+      },
+      {
+        "file": "v1_omar_t-r-trill.wav",
+        "utmos": 2.7488
+      }
+    ]
+  }
+]

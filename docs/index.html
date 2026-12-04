@@ -68,11 +68,11 @@
           </div>
           <div class="spec-item">
             <dt>UTMOS22 Strong</dt>
-            <dd>2,5931 (puncak 3,21)</dd>
+            <dd>2,7290 (puncak 3,39)</dd>
           </div>
           <div class="spec-item">
             <dt>Checkpoint Default</dt>
-            <dd>9.000 step v14 Libra GPU</dd>
+            <dd>v14b Libra GPU + GV 1,15x</dd>
           </div>
         </dl>
 
@@ -189,8 +189,8 @@
         <article class="sample-row" data-group="v14">
           <div class="sample-info">
             <div class="sample-meta">
-              <span class="sample-tag">v14 Omar (pria)</span>
-              <span class="sample-cer">UTMOS 3,213 / CER 0,000</span>
+              <span class="sample-tag">v14b Omar (pria)</span>
+              <span class="sample-cer">UTMOS 3,389 / CER 0,000</span>
             </div>
             <p class="sample-quote">Selamat pagi, apa kabar? Saya baik, terima kasih.</p>
           </div>
@@ -203,8 +203,8 @@
         <article class="sample-row" data-group="v14">
           <div class="sample-info">
             <div class="sample-meta">
-              <span class="sample-tag">v14 Omar (pria)</span>
-              <span class="sample-cer">UTMOS 2,856 / CER 0,000</span>
+              <span class="sample-tag">v14b Omar (pria)</span>
+              <span class="sample-cer">UTMOS 2,746 / CER 0,000</span>
             </div>
             <p class="sample-quote">Perusahaan Indonesia ini sudah siap untuk tahun depan, bukan hanya bulan ini.</p>
           </div>
@@ -217,8 +217,8 @@
         <article class="sample-row" data-group="v14">
           <div class="sample-info">
             <div class="sample-meta">
-              <span class="sample-tag">v14 Omar (pria)</span>
-              <span class="sample-cer">UTMOS 2,634 / CER 0,082</span>
+              <span class="sample-tag">v14b Omar (pria)</span>
+              <span class="sample-cer">UTMOS 2,749 / CER 0,082</span>
             </div>
             <p class="sample-quote">Meraba-raba ruji-ruji kereta api dari Surabaya ke Semarang.</p>
           </div>
@@ -231,8 +231,8 @@
         <article class="sample-row" data-group="v14">
           <div class="sample-info">
             <div class="sample-meta">
-              <span class="sample-tag">v14 Nina (perempuan)</span>
-              <span class="sample-cer">UTMOS 2,648 / CER 0,026</span>
+              <span class="sample-tag">v14b Nina (perempuan)</span>
+              <span class="sample-cer">UTMOS 2,819 / CER 0,026</span>
             </div>
             <p class="sample-quote">Selamat pagi, apa kabar? Saya baik, terima kasih.</p>
           </div>
@@ -245,8 +245,8 @@
         <article class="sample-row" data-group="v14">
           <div class="sample-info">
             <div class="sample-meta">
-              <span class="sample-tag">v14 Nina (perempuan)</span>
-              <span class="sample-cer">UTMOS 2,587 / CER 0,000</span>
+              <span class="sample-tag">v14b Nina (perempuan)</span>
+              <span class="sample-cer">UTMOS 2,672 / CER 0,000</span>
             </div>
             <p class="sample-quote">Anak-anak sedang bermain bersama di halaman rumah.</p>
           </div>
@@ -259,8 +259,8 @@
         <article class="sample-row" data-group="v14">
           <div class="sample-info">
             <div class="sample-meta">
-              <span class="sample-tag">v14 Nina (perempuan)</span>
-              <span class="sample-cer">UTMOS 2,449 / CER 0,000</span>
+              <span class="sample-tag">v14b Nina (perempuan)</span>
+              <span class="sample-cer">UTMOS 2,629 / CER 0,000</span>
             </div>
             <p class="sample-quote">Perusahaan Indonesia ini sudah siap untuk tahun depan, bukan hanya bulan ini.</p>
           </div>
@@ -434,18 +434,24 @@
                 <td class="mono">0.2165 / 0.0606</td>
                 <td class="mono">2.4190</td>
               </tr>
-              <tr class="row-highlight">
-                <td class="mono">v14 Libra GPU (aktif)</td>
+              <tr>
+                <td class="mono">v14 Libra GPU</td>
                 <td>1.591 baris dual-voice Libra PyTorch GPU (9.000 step)</td>
                 <td class="mono">0.1931 / 0.0586</td>
                 <td class="mono">2.5931</td>
+              </tr>
+              <tr class="row-highlight">
+                <td class="mono">v14b + GV 1,15x (aktif)</td>
+                <td>Lanjutan +4.000 step std-matching loss + GV sharpening (CER 0,0169)</td>
+                <td class="mono">0.1966 / 0.0581</td>
+                <td class="mono">2.7290</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <p class="parity-note">
-          Paritas ONNX v14 (PyTorch terhadap ONNX): encoder 2.62e-06, log_durations 1.43e-06, decoder 8.01e-05 (batas lolos 2e-04). Plafon fisik vocoder FARGAN 16 kHz terukur di 2.9346 UTMOS.
+          Paritas ONNX v14b (PyTorch terhadap ONNX): encoder 2.15e-06, log_durations 1.43e-06, decoder 7.25e-05 (batas lolos 2e-04). Plafon fisik vocoder FARGAN 16 kHz terukur di 2.9346 UTMOS.
         </p>
       </div>
 

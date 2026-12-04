@@ -137,3 +137,75 @@ process.stdout.write(JSON.stringify(outputs));
         js_out = np.asarray(js_flat, dtype=np.float32).reshape(case.shape)
         max_diff = float(np.max(np.abs(js_out - py_out)))
         assert max_diff <= 1e-5, f"JS/Python parity mismatch: max_diff={max_diff}"
+
+
+def test_sharpen_cepstra_preserves_non_cepstral_and_scales_std():
+    from render_student import sharpen_cepstra
+
+    rng = np.random.default_rng(7)
+    feats = rng.normal(0.5, 1.2, size=(24, 20)).astype(np.float32)
+    original = feats.copy()
+    scale = 1.25
+    out = sharpen_cepstra(feats, scale=scale)
+    np.testing.assert_array_equal(feats, original)
+    np.testing.assert_array_equal(out[:, 0], feats[:, 0])
+    np.testing.assert_array_equal(out[:, 18:], feats[:, 18:])
+    np.testing.assert_allclose(out[:, 1:18].mean(axis=0), feats[:, 1:18].mean(axis=0), atol=1e-5)
+    np.testing.assert_allclose(out[:, 1:18].std(axis=0), feats[:, 1:18].std(axis=0) * scale, rtol=1e-5)
+    np.testing.assert_array_equal(sharpen_cepstra(feats, scale=1.0), feats)
+    np.testing.assert_array_equal(sharpen_cepstra(feats[:1], scale=1.25), feats[:1])
+    for bad in (0.0, -0.5, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            sharpen_cepstra(feats, scale=bad)
+    with pytest.raises(ValueError):
+        sharpen_cepstra(np.zeros((4, 19), dtype=np.float32))
+
+
+def test_js_sharpen_cepstra_matches_python():
+    from render_student import sharpen_cepstra
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not installed")
+
+    rng = np.random.default_rng(123)
+    short = rng.normal(0.0, 1.0, size=(1, 20)).astype(np.float32)
+    medium = rng.normal(-0.3, 1.5, size=(32, 20)).astype(np.float32)
+    cases = [
+        (short, 1.15),
+        (medium, 1.0),
+        (medium, 1.15),
+        (medium, 1.35),
+    ]
+    pivo_js = (ROOT / "docs" / "pivo.js").as_uri()
+    script = f"""
+import {{ registerHooks }} from 'node:module';
+registerHooks({{
+  resolve(specifier, context, nextResolve) {{
+    if (specifier.startsWith('https://')) {{
+      return {{ shortCircuit: true, url: 'data:text/javascript,export default {{}};' }};
+    }}
+    return nextResolve(specifier, context);
+  }},
+}});
+const {{ sharpenCepstra }} = await import({json.dumps(pivo_js)});
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+const inputs = JSON.parse(raw);
+const outputs = inputs.map(([flat, frames, scale]) => Array.from(sharpenCepstra(new Float32Array(flat), frames, scale)));
+process.stdout.write(JSON.stringify(outputs));
+"""
+    payload = [[c.reshape(-1).tolist(), int(c.shape[0]), float(scale)] for c, scale in cases]
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    js_outputs = json.loads(proc.stdout)
+    for (case, scale), js_flat in zip(cases, js_outputs):
+        py_out = sharpen_cepstra(case, scale=scale)
+        js_out = np.asarray(js_flat, dtype=np.float32).reshape(case.shape)
+        max_diff = float(np.max(np.abs(js_out - py_out)))
+        assert max_diff <= 1e-5, f"JS/Python sharpenCepstra parity mismatch: max_diff={max_diff}"

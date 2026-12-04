@@ -345,6 +345,30 @@ class TestMaskedLosses(unittest.TestCase):
             places=6,
         )
 
+    def test_masked_std_loss(self):
+        torch.manual_seed(2)
+        target = torch.randn(2, 10, 20)
+        flen = torch.tensor([8, 6])
+        self.assertAlmostEqual(T.masked_std_loss(target, target.clone(), flen).item(), 0.0, places=6)
+        shrunk = target.clone()
+        for i, L in enumerate(flen.tolist()):
+            mean = shrunk[i, :L, 1:18].mean(dim=0, keepdim=True)
+            shrunk[i, :L, 1:18] = mean + 0.5 * (shrunk[i, :L, 1:18] - mean)
+        loss_shrunk = T.masked_std_loss(shrunk, target, flen)
+        self.assertGreater(loss_shrunk.item(), 0.0)
+        target_pad = target.clone()
+        target_pad[0, 8:, :] = 999.0
+        target_pad[1, 6:, :] = -999.0
+        self.assertAlmostEqual(
+            loss_shrunk.item(),
+            T.masked_std_loss(shrunk, target_pad, flen).item(),
+            places=6,
+        )
+        short_len = torch.tensor([3, 2])
+        self.assertAlmostEqual(T.masked_std_loss(shrunk, target, short_len).item(), 0.0, places=6)
+        mixed_len = torch.tensor([3, 6])
+        self.assertGreater(T.masked_std_loss(shrunk, target, mixed_len).item(), 0.0)
+
 
 class TestLRAndOptimizer(unittest.TestCase):
     def _args(self, **kw):
@@ -382,6 +406,9 @@ class TestLRAndOptimizer(unittest.TestCase):
         self.assertEqual(ok.channel_weights, "uniform")
         fc = T.parse_args(["--data", "d.jsonl", "--out", "o", "--from-scratch", "--channel-weights", "fargan-clean"])
         self.assertEqual(fc.channel_weights, "fargan-clean")
+        self.assertEqual(ok.std_weight, 0.0)
+        sw = T.parse_args(["--data", "d.jsonl", "--out", "o", "--from-scratch", "--std-weight", "0.35"])
+        self.assertAlmostEqual(sw.std_weight, 0.35, places=6)
 
     def test_seed_determinism(self):
         T.set_seed(7)

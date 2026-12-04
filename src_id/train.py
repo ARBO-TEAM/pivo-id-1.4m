@@ -352,22 +352,28 @@ def build_model(args, train_rows, val_rows):
         return model
     vocab_size = args.vocab_size or (max(max(r["tokens"]) for r in all_rows) + 1)
     width = args.width
+    decoder_layers = args.decoder_layers
     if args.init_ckpt:
         ck_cfg = torch.load(args.init_ckpt, map_location="cpu", weights_only=True)["config"]
         vocab_size = ck_cfg["vocab_size"]
         width = ck_cfg["width"]
+        decoder_layers = ck_cfg.get("decoder_layers", 2)
         num_voices = max(num_voices, ck_cfg["num_voices"])
     if args.resume:
         rpath = os.path.join(args.out, "last.pt") if args.resume == "auto" else args.resume
         ck_cfg = torch.load(rpath, map_location="cpu", weights_only=True)["config"]
         vocab_size = ck_cfg["vocab_size"]
         width = ck_cfg["width"]
+        decoder_layers = ck_cfg.get("decoder_layers", 2)
         num_voices = max(num_voices, ck_cfg["num_voices"])
     if width % 8:
         raise ValueError("--width must be a multiple of 8 (4 heads, even RoPE dim)")
+    if decoder_layers < 1:
+        raise ValueError("--decoder-layers must be >= 1")
     model = PiVoAcoustic(
-        config={"width": width, "ff_width": 2 * width, "vocab_size": vocab_size,
-                "num_voices": num_voices, "num_langs": 0, "dropout": args.dropout},
+        config={"width": width, "ff_width": 2 * width, "decoder_layers": decoder_layers,
+                "vocab_size": vocab_size, "num_voices": num_voices, "num_langs": 0,
+                "dropout": args.dropout},
         num_voices=num_voices,
     )
     if args.init_ckpt:
@@ -424,6 +430,24 @@ def masked_delta_loss(pred, target, frame_lengths, channel_weights=None):
     diffs = per_ch.mean(-1)
     count = fmask.sum()
     return (diffs * fmask).sum() / count if count else torch.zeros((), device=dev)
+
+
+def masked_std_loss(pred, target, frame_lengths, start_ch=1, end_ch=18):
+    """Per-utterance cepstral std-matching SmoothL1 over valid frames (L >= 4)."""
+    dev = pred.device
+    losses = []
+    for i in range(pred.shape[0]):
+        length = int(frame_lengths[i].item())
+        if length < 4:
+            continue
+        p = pred[i, :length, start_ch:end_ch]
+        t = target[i, :length, start_ch:end_ch]
+        p_std = torch.sqrt(p.var(dim=0, unbiased=False) + 1e-6)
+        t_std = torch.sqrt(t.var(dim=0, unbiased=False) + 1e-6)
+        losses.append(F.smooth_l1_loss(p_std, t_std))
+    if not losses:
+        return torch.zeros((), device=dev, dtype=pred.dtype)
+    return torch.stack(losses).mean()
 
 
 def lr_at(step, args):
@@ -537,10 +561,13 @@ def parse_args(argv=None):
     p.add_argument("--duration-weight", type=float, default=0.1)
     p.add_argument("--delta-weight", type=float, default=0.0,
                    help="weight for the frame-to-frame feature-difference loss (0 = original recipe)")
+    p.add_argument("--std-weight", type=float, default=0.0,
+                   help="weight for per-utterance cepstral std-matching loss (0 = disabled)")
     p.add_argument("--channel-weights", choices=sorted(CHANNEL_WEIGHT_PRESETS), default="uniform",
                    help="per-channel loss weighting preset")
     p.add_argument("--grad-clip", type=float, default=1.0)
     p.add_argument("--width", type=int, default=96, help="from-scratch model width (multiple of 8)")
+    p.add_argument("--decoder-layers", type=int, default=2, help="from-scratch decoder layers")
     p.add_argument("--vocab-size", type=int, default=None, help="from-scratch vocab (default: derived from data)")
     p.add_argument("--dropout", type=float, default=0.1)
     p.add_argument("--log-every", type=int, default=20)
@@ -579,6 +606,11 @@ def main(argv=None):
         print(f"error: invalid dataset: {exc}", file=sys.stderr)
         return 1
 
+    resume = os.path.join(args.out, "last.pt") if args.resume == "auto" else args.resume
+    if resume and not os.path.exists(resume):
+        print(f"error: resume checkpoint not found: {resume}", file=sys.stderr)
+        return 1
+
     set_seed(args.seed)
     os.makedirs(args.out, exist_ok=True)
     log_path = os.path.join(args.out, "train_log.jsonl")
@@ -591,10 +623,6 @@ def main(argv=None):
 
     step, epoch, best = 0, 0, float("inf")
     opt = create_optimizer(model, args)
-    resume = os.path.join(args.out, "last.pt") if args.resume == "auto" else args.resume
-    if resume and not os.path.exists(resume):
-        print(f"error: resume checkpoint not found: {resume}", file=sys.stderr)
-        return 1
     if resume:
         ck = torch.load(resume, map_location="cpu", weights_only=True)
         model.load_state_dict(ck["state_dict"], strict=True)
@@ -664,6 +692,9 @@ def main(argv=None):
             loss = f + args.duration_weight * d + args.delta_weight * masked_delta_loss(
                 pred.float(), b["features"], b["frame_lengths"],
                 channel_weights=channel_weights)
+            if args.std_weight > 0:
+                loss = loss + args.std_weight * masked_std_loss(
+                    pred.float(), b["features"], b["frame_lengths"])
             if not torch.isfinite(loss):
                 raise RuntimeError(f"non-finite loss at step {step}: {loss.item()}")
             opt.zero_grad(set_to_none=True)

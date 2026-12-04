@@ -151,13 +151,30 @@ export function refinePivoFeatures(feats, numFrames) {
   return out;
 }
 
+export function sharpenCepstra(feats, numFrames, scale = 1.15) {
+  if (!Number.isFinite(scale) || scale <= 0) throw new RangeError('scale must be finite and > 0');
+  const out = new Float32Array(feats);
+  if (numFrames < 2 || scale === 1.0) return out;
+  for (let c = 1; c <= 17; c++) {
+    let sum = 0;
+    for (let i = 0; i < numFrames; i++) sum += out[i * 20 + c];
+    const mean = sum / numFrames;
+    for (let i = 0; i < numFrames; i++) {
+      const idx = i * 20 + c;
+      out[idx] = mean + scale * (out[idx] - mean);
+    }
+  }
+  return out;
+}
+
 /**
  * tokenIds -> { pcm: Float32Array, frames, seconds }.
  * Mirrors Runtime.iter_audio: decoder KV cache in 16-frame chunks, vocoder
  * streaming one 10 ms frame at a time with persistent state + deemphasis.
  */
-export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisCoef = 0.85, normalizePeak = 0.85, selective = true, warmupFrames = 4, onProgress } = {}) {
+export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisCoef = 0.85, normalizePeak = 0.85, selective = true, warmupFrames = 4, cepstralScale = 1.15, onProgress } = {}) {
   if (warmupFrames < 0) throw new RangeError('warmupFrames must be non-negative');
+  if (!Number.isFinite(cepstralScale) || cepstralScale <= 0) throw new RangeError('cepstralScale must be finite and > 0');
   if (!sessions) await loadModels();
   const c = metadata.config;
   const T = tokenIds.length;
@@ -211,6 +228,7 @@ export async function synthesize(tokenIds, voice = 0, { speed = 1.0, deemphasisC
     prog(0.35 * (pos + n) / total, 'Decoder…');
   }
   if (selective) feats = refinePivoFeatures(feats, total);
+  if (cepstralScale !== 1.0) feats = sharpenCepstra(feats, total, cepstralScale);
 
   const warmup = warmupFrames > 0 ? warmupFrames : 0;
   let vocFeats = feats;
